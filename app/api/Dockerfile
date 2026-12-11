@@ -21,6 +21,13 @@ sys.exit(f'RDS CA bundle checksum mismatch: {digest}') if digest != sys.argv[2] 
   "$RDS_CA_URL" "$RDS_CA_SHA256"
 
 FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+# Security fixes published after the base image was built (Trivy blocks the
+# build on fixable HIGH/CRITICAL findings). pip is removed: nothing installs
+# packages at run time, and the base image's pip vendors its own old libraries.
+RUN apt-get update \
+ && apt-get upgrade --yes --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/* \
+ && python -m pip uninstall --yes pip
 ENV PATH=/venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
