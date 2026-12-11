@@ -25,3 +25,12 @@ output "workload_boundary_arn" {
 output "ecr_repositories" {
   value = { for k, r in aws_ecr_repository.app : k => r.repository_url }
 }
+
+output "hosted_zone_id" {
+  value = aws_route53_zone.public.zone_id
+}
+
+# Set these four at the registrar.
+output "name_servers" {
+  value = aws_route53_zone.public.name_servers
+}
