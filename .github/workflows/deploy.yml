@@ -22,7 +22,6 @@ concurrency:
 
 env:
   TF_VERSION: 1.17.2
-  CHECKOV_VERSION: 3.4.14
   AWS_REGION: us-east-1
   STACK: infra/network
   TF_IN_AUTOMATION: "true"
@@ -96,9 +95,9 @@ jobs:
       - name: Checkov (plan)
         id: checkov
         run: |
-          pipx install "checkov==${CHECKOV_VERSION}" > /dev/null
+          bash scripts/install-checkov.sh
           set +e
-          checkov -f tfplan.json --framework terraform_plan \
+          "$RUNNER_TEMP/checkov/bin/checkov" -f tfplan.json --framework terraform_plan \
             --repo-root-for-plan-enrichment "$STACK" \
             --quiet --compact -o json > checkov.json 2> checkov.err
           echo "exit=$?" >> "$GITHUB_OUTPUT"
