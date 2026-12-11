@@ -11,15 +11,20 @@ COPY index.html vite.config.js ./
 COPY src ./src
 RUN npm test && npm run build
 
-# nginx 1.30.6, built to run as uid 101 on port 8080
-FROM nginxinc/nginx-unprivileged:stable-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
+# Docker official nginx, mainline 1.31.11. nginx 1.31.11+ / 1.30.9+ fix the
+# HTTP/2 and HTTP/3 use-after-free CVEs listed on nginx.org; the nginxinc
+# unprivileged images were still on 1.30.6 / 1.31.7. Made unprivileged below.
+FROM nginx:1.31.11-alpine@sha256:05bbdd396baa23e1a0d84ea5d8794b5fc2ff3f1039570159041fd859d7fec96e
 # Security fixes published after the base image was built (Trivy blocks the
-# build on fixable HIGH/CRITICAL findings). Needs root for this one step.
-USER root
-RUN apk upgrade --no-cache
+# build on fixable HIGH/CRITICAL findings). The default site is removed; ours
+# is rendered from a template into conf.d at start.
+RUN apk upgrade --no-cache \
+ && rm -f /etc/nginx/conf.d/default.conf
 # Only render COGNITO_* variables into the nginx templates, nothing else.
 ENV NGINX_ENVSUBST_FILTER=^COGNITO_
+COPY nginx/nginx.conf /etc/nginx/nginx.conf
 COPY nginx/*.template /etc/nginx/templates/
 COPY --from=build /build/dist /usr/share/nginx/html
+# uid 101 is the image's nginx user.
 USER 101
 EXPOSE 8080

@@ -5,3 +5,4 @@
 !vite.config.js
 !src/**
 !nginx/*.template
+!nginx/nginx.conf
