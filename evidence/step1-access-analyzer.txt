@@ -1,0 +1,10 @@
+taskapp-plan-pr trust        WARNING SPECIFIC_GITHUB_REPO_AND_BRANCH_RECOMMENDED: Using a wildcard (*) in token.actions.githubusercontent.com:sub can allow requests from more sources than you intended. Specify the value of token.actions.githubusercontent.com:sub with the repository and branch name. If the subject claim does not include the branch, specify it in a token.actions.githubusercontent.com:ref condition key.
+taskapp-plan-pr trust        SUGGESTION CONFIRM_AUDIENCE_CLAIM_TYPE: The "token.actions.githubusercontent.com:aud" (audience) claim key identifies the recipients that the JSON web token is intended for. Because this claim is single-valued, do not use a qualifier.
+taskapp-plan-pr/plan-pr      no findings
+taskapp-plan trust           SUGGESTION CONFIRM_AUDIENCE_CLAIM_TYPE: The "token.actions.githubusercontent.com:aud" (audience) claim key identifies the recipients that the JSON web token is intended for. Because this claim is single-valued, do not use a qualifier.
+taskapp-plan/plan            no findings
+taskapp-apply trust          SUGGESTION CONFIRM_AUDIENCE_CLAIM_TYPE: The "token.actions.githubusercontent.com:aud" (audience) claim key identifies the recipients that the JSON web token is intended for. Because this claim is single-valued, do not use a qualifier.
+taskapp-apply/apply          no findings
+taskapp-workload-boundary    no findings
+kms key policy               no findings
+state bucket                 no findings

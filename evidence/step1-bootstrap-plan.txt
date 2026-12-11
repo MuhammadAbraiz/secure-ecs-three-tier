@@ -1,0 +1,1062 @@
+data.aws_partition.current: Reading...
+data.aws_caller_identity.current: Reading...
+data.aws_iam_policy_document.deny_data_reads: Reading...
+data.aws_iam_openid_connect_provider.github: Reading...
+data.aws_partition.current: Read complete after 0s [id=aws]
+data.aws_iam_policy_document.deny_data_reads: Read complete after 0s [id=2499495891]
+data.aws_caller_identity.current: Read complete after 0s [id=111122223333]
+data.aws_iam_policy_document.workload_boundary: Reading...
+data.aws_iam_policy_document.kms: Reading...
+data.aws_iam_policy_document.workload_boundary: Read complete after 0s [id=3443093098]
+data.aws_iam_policy_document.kms: Read complete after 0s [id=912294255]
+data.aws_iam_openid_connect_provider.github: Read complete after 2s [id=arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com]
+data.aws_iam_policy_document.plan_trust: Reading...
+data.aws_iam_policy_document.apply_trust: Reading...
+data.aws_iam_policy_document.apply_trust: Read complete after 0s [id=328920644]
+data.aws_iam_policy_document.plan_trust: Read complete after 0s [id=1186089652]
+
+Terraform used the selected providers to generate the following execution
+plan. Resource actions are indicated with the following symbols:
+  + create
+ <= read (data resources)
+
+Terraform will perform the following actions:
+
+  # data.aws_iam_policy_document.apply will be read during apply
+  # (config refers to values not yet known)
+ <= data "aws_iam_policy_document" "apply" {
+      + id                      = (known after apply)
+      + json                    = (known after apply)
+      + minified_json           = (known after apply)
+      + source_policy_documents = [
+          + jsonencode(
+                {
+                  + Statement = [
+                      + {
+                          + Action   = [
+                              + "ssm:GetParameter*",
+                              + "sqs:ReceiveMessage",
+                              + "secretsmanager:GetSecretValue",
+                              + "rds-data:ExecuteStatement",
+                              + "logs:StartQuery",
+                              + "logs:GetLogEvents",
+                              + "logs:FilterLogEvents",
+                              + "dynamodb:Scan",
+                              + "dynamodb:Query",
+                              + "dynamodb:GetItem",
+                              + "dynamodb:BatchGetItem",
+                            ]
+                          + Effect   = "Deny"
+                          + Resource = "*"
+                          + Sid      = "DenyDataReads"
+                        },
+                    ]
+                  + Version   = "2012-10-17"
+                }
+            ),
+        ]
+
+      + statement {
+          + actions       = [
+              + "s3:GetObject",
+              + "s3:GetObjectVersion",
+            ]
+          + effect        = "Deny"
+          + not_resources = [
+              + (known after apply),
+              + (known after apply),
+            ]
+          + sid           = "DenyObjectReadsOutsideStateAndPlans"
+        }
+      + statement {
+          + actions   = [
+              + "s3:ListBucket",
+            ]
+          + resources = [
+              + (known after apply),
+            ]
+          + sid       = "StateList"
+        }
+      + statement {
+          + actions   = [
+              + "s3:DeleteObject",
+              + "s3:GetObject",
+              + "s3:PutObject",
+            ]
+          + resources = [
+              + (known after apply),
+            ]
+          + sid       = "StateReadWrite"
+        }
+      + statement {
+          + actions   = [
+              + "s3:GetObject",
+            ]
+          + resources = [
+              + (known after apply),
+            ]
+          + sid       = "ReadSavedPlans"
+        }
+      + statement {
+          + actions   = [
+              + "kms:Decrypt",
+              + "kms:DescribeKey",
+              + "kms:Encrypt",
+              + "kms:GenerateDataKey",
+            ]
+          + resources = [
+              + (known after apply),
+            ]
+          + sid       = "UseProjectKey"
+        }
+      + statement {
+          + actions   = [
+              + "ec2:AssociateRouteTable",
+              + "ec2:AttachInternetGateway",
+              + "ec2:AuthorizeSecurityGroupEgress",
+              + "ec2:AuthorizeSecurityGroupIngress",
+              + "ec2:CreateFlowLogs",
+              + "ec2:CreateInternetGateway",
+              + "ec2:CreateNetworkAcl",
+              + "ec2:CreateNetworkAclEntry",
+              + "ec2:CreateRoute",
+              + "ec2:CreateRouteTable",
+              + "ec2:CreateSecurityGroup",
+              + "ec2:CreateSubnet",
+              + "ec2:CreateTags",
+              + "ec2:CreateVpc",
+              + "ec2:CreateVpcEndpoint",
+              + "ec2:DeleteFlowLogs",
+              + "ec2:DeleteInternetGateway",
+              + "ec2:DeleteNetworkAcl",
+              + "ec2:DeleteNetworkAclEntry",
+              + "ec2:DeleteRoute",
+              + "ec2:DeleteRouteTable",
+              + "ec2:DeleteSecurityGroup",
+              + "ec2:DeleteSubnet",
+              + "ec2:DeleteTags",
+              + "ec2:DeleteVpc",
+              + "ec2:DeleteVpcEndpoints",
+              + "ec2:DetachInternetGateway",
+              + "ec2:DisassociateRouteTable",
+              + "ec2:ModifySecurityGroupRules",
+              + "ec2:ModifySubnetAttribute",
+              + "ec2:ModifyVpcAttribute",
+              + "ec2:ModifyVpcEndpoint",
+              + "ec2:ReplaceNetworkAclAssociation",
+              + "ec2:ReplaceNetworkAclEntry",
+              + "ec2:RevokeSecurityGroupEgress",
+              + "ec2:RevokeSecurityGroupIngress",
+              + "ec2:UpdateSecurityGroupRuleDescriptionsEgress",
+              + "ec2:UpdateSecurityGroupRuleDescriptionsIngress",
+            ]
+          + resources = [
+              + "*",
+            ]
+          + sid       = "Step1Network"
+        }
+      + statement {
+          + actions   = [
+              + "ec2:CreateTags",
+              + "ec2:Delete*",
+              + "ec2:DeleteTags",
+              + "ec2:Detach*",
+              + "ec2:Disassociate*",
+              + "ec2:Modify*",
+              + "ec2:Replace*",
+              + "ec2:Revoke*",
+            ]
+          + effect    = "Deny"
+          + resources = [
+              + "*",
+            ]
+          + sid       = "GuardOtherProjects"
+
+          + condition {
+              + test     = "Null"
+              + values   = [
+                  + "false",
+                ]
+              + variable = "aws:ResourceTag/Project"
+            }
+          + condition {
+              + test     = "StringNotEquals"
+              + values   = [
+                  + "taskapp",
+                ]
+              + variable = "aws:ResourceTag/Project"
+            }
+        }
+      + statement {
+          + actions   = [
+              + "logs:AssociateKmsKey",
+              + "logs:CreateLogGroup",
+              + "logs:DeleteLogGroup",
+              + "logs:DeleteRetentionPolicy",
+              + "logs:DisassociateKmsKey",
+              + "logs:ListTagsForResource",
+              + "logs:PutRetentionPolicy",
+              + "logs:TagResource",
+              + "logs:UntagResource",
+            ]
+          + resources = [
+              + "arn:aws:logs:us-east-1:111122223333:log-group:/taskapp/*",
+            ]
+          + sid       = "Step1ProjectLogGroups"
+        }
+      + statement {
+          + actions   = [
+              + "iam:AttachRolePolicy",
+              + "iam:CreateRole",
+              + "iam:DetachRolePolicy",
+              + "iam:PutRolePolicy",
+            ]
+          + resources = [
+              + "arn:aws:iam::111122223333:role/taskapp-*",
+            ]
+          + sid       = "CreateBoundedRoles"
+
+          + condition {
+              + test     = "StringEquals"
+              + values   = [
+                  + (known after apply),
+                ]
+              + variable = "iam:PermissionsBoundary"
+            }
+        }
+      + statement {
+          + actions   = [
+              + "iam:DeleteRole",
+              + "iam:DeleteRolePolicy",
+              + "iam:ListInstanceProfilesForRole",
+              + "iam:TagRole",
+              + "iam:UntagRole",
+              + "iam:UpdateRoleDescription",
+            ]
+          + resources = [
+              + "arn:aws:iam::111122223333:role/taskapp-*",
+            ]
+          + sid       = "ManageProjectRoles"
+        }
+      + statement {
+          + actions   = [
+              + "iam:PassRole",
+            ]
+          + resources = [
+              + "arn:aws:iam::111122223333:role/taskapp-*",
+            ]
+          + sid       = "PassRolesToServices"
+
+          + condition {
+              + test     = "StringEquals"
+              + values   = [
+                  + "vpc-flow-logs.amazonaws.com",
+                ]
+              + variable = "iam:PassedToService"
+            }
+        }
+      + statement {
+          + actions   = [
+              + "iam:CreatePolicyVersion",
+              + "iam:DeletePolicy",
+              + "iam:DeleteRolePermissionsBoundary",
+              + "iam:PutRolePermissionsBoundary",
+              + "iam:SetDefaultPolicyVersion",
+            ]
+          + effect    = "Deny"
+          + resources = [
+              + "*",
+            ]
+          + sid       = "KeepGuardRails"
+        }
+      + statement {
+          + actions   = [
+              + "iam:*",
+            ]
+          + effect    = "Deny"
+          + resources = [
+              + (known after apply),
+              + (known after apply),
+            ]
+          + sid       = "DenyBootstrapRoles"
+        }
+      + statement {
+          + actions   = [
+              + "*",
+            ]
+          + effect    = "Deny"
+          + resources = [
+              + "*",
+            ]
+          + sid       = "DenyOtherRegions"
+
+          + condition {
+              + test     = "StringNotEquals"
+              + values   = [
+                  + "us-east-1",
+                ]
+              + variable = "aws:RequestedRegion"
+            }
+        }
+    }
+
+  # data.aws_iam_policy_document.plan will be read during apply
+  # (config refers to values not yet known)
+ <= data "aws_iam_policy_document" "plan" {
+      + id                      = (known after apply)
+      + json                    = (known after apply)
+      + minified_json           = (known after apply)
+      + source_policy_documents = [
+          + jsonencode(
+                {
+                  + Statement = [
+                      + {
+                          + Action   = [
+                              + "ssm:GetParameter*",
+                              + "sqs:ReceiveMessage",
+                              + "secretsmanager:GetSecretValue",
+                              + "rds-data:ExecuteStatement",
+                              + "logs:StartQuery",
+                              + "logs:GetLogEvents",
+                              + "logs:FilterLogEvents",
+                              + "dynamodb:Scan",
+                              + "dynamodb:Query",
+                              + "dynamodb:GetItem",
+                              + "dynamodb:BatchGetItem",
+                            ]
+                          + Effect   = "Deny"
+                          + Resource = "*"
+                          + Sid      = "DenyDataReads"
+                        },
+                    ]
+                  + Version   = "2012-10-17"
+                }
+            ),
+        ]
+
+      + statement {
+          + actions   = [
+              + "s3:ListBucket",
+            ]
+          + resources = [
+              + (known after apply),
+            ]
+          + sid       = "StateRead"
+        }
+      + statement {
+          + actions   = [
+              + "s3:GetObject",
+            ]
+          + resources = [
+              + (known after apply),
+            ]
+          + sid       = "ReadState"
+        }
+      + statement {
+          + actions   = [
+              + "s3:DeleteObject",
+              + "s3:PutObject",
+            ]
+          + resources = [
+              + (known after apply),
+            ]
+          + sid       = "LockFileOnly"
+        }
+      + statement {
+          + actions   = [
+              + "s3:PutObject",
+            ]
+          + resources = [
+              + (known after apply),
+            ]
+          + sid       = "UploadSavedPlans"
+        }
+      + statement {
+          + actions   = [
+              + "kms:Decrypt",
+              + "kms:GenerateDataKey",
+            ]
+          + resources = [
+              + (known after apply),
+            ]
+          + sid       = "UseProjectKeyForState"
+
+          + condition {
+              + test     = "StringEquals"
+              + values   = [
+                  + "s3.us-east-1.amazonaws.com",
+                ]
+              + variable = "kms:ViaService"
+            }
+        }
+      + statement {
+          + actions       = [
+              + "s3:GetObject",
+              + "s3:GetObjectVersion",
+            ]
+          + effect        = "Deny"
+          + not_resources = [
+              + (known after apply),
+            ]
+          + sid           = "DenyObjectReadsOutsideState"
+        }
+      + statement {
+          + actions   = [
+              + "*",
+            ]
+          + effect    = "Deny"
+          + resources = [
+              + "*",
+            ]
+          + sid       = "DenyOtherRegions"
+
+          + condition {
+              + test     = "StringNotEquals"
+              + values   = [
+                  + "us-east-1",
+                ]
+              + variable = "aws:RequestedRegion"
+            }
+        }
+    }
+
+  # data.aws_iam_policy_document.state_bucket will be read during apply
+  # (config refers to values not yet known)
+ <= data "aws_iam_policy_document" "state_bucket" {
+      + id            = (known after apply)
+      + json          = (known after apply)
+      + minified_json = (known after apply)
+
+      + statement {
+          + actions   = [
+              + "s3:*",
+            ]
+          + effect    = "Deny"
+          + resources = [
+              + (known after apply),
+              + (known after apply),
+            ]
+          + sid       = "DenyInsecureTransport"
+
+          + condition {
+              + test     = "Bool"
+              + values   = [
+                  + "false",
+                ]
+              + variable = "aws:SecureTransport"
+            }
+
+          + principals {
+              + identifiers = [
+                  + "*",
+                ]
+              + type        = "*"
+            }
+        }
+      + statement {
+          + actions   = [
+              + "s3:PutObject",
+            ]
+          + effect    = "Deny"
+          + resources = [
+              + (known after apply),
+            ]
+          + sid       = "DenyNonKmsEncryption"
+
+          + condition {
+              + test     = "Null"
+              + values   = [
+                  + "false",
+                ]
+              + variable = "s3:x-amz-server-side-encryption"
+            }
+          + condition {
+              + test     = "StringNotEquals"
+              + values   = [
+                  + "aws:kms",
+                ]
+              + variable = "s3:x-amz-server-side-encryption"
+            }
+
+          + principals {
+              + identifiers = [
+                  + "*",
+                ]
+              + type        = "*"
+            }
+        }
+    }
+
+  # aws_budgets_budget.project will be created
+  + resource "aws_budgets_budget" "project" {
+      + account_id        = (known after apply)
+      + arn               = (known after apply)
+      + budget_type       = "COST"
+      + id                = (known after apply)
+      + limit_amount      = "25"
+      + limit_unit        = "USD"
+      + name              = "taskapp-monthly"
+      + name_prefix       = (known after apply)
+      + tags_all          = {
+          + "ManagedBy" = "terraform-bootstrap"
+          + "Project"   = "taskapp"
+          + "Repo"      = "MuhammadAbraiz/secure-ecs-three-tier"
+        }
+      + time_period_end   = "2087-06-15_00:00"
+      + time_period_start = (known after apply)
+      + time_unit         = "MONTHLY"
+
+      + cost_filter {
+          + name   = "TagKeyValue"
+          + values = [
+              + "user:Project$taskapp",
+            ]
+        }
+
+      + cost_types (known after apply)
+
+      + notification {
+          # At least one attribute in this block is (or was) sensitive,
+          # so its contents will not be displayed.
+        }
+      + notification {
+          # At least one attribute in this block is (or was) sensitive,
+          # so its contents will not be displayed.
+        }
+    }
+
+  # aws_ecr_lifecycle_policy.app["api"] will be created
+  + resource "aws_ecr_lifecycle_policy" "app" {
+      + id          = (known after apply)
+      + policy      = jsonencode(
+            {
+              + rules = [
+                  + {
+                      + action       = {
+                          + type = "expire"
+                        }
+                      + description  = "Untagged layers left by failed pushes"
+                      + rulePriority = 1
+                      + selection    = {
+                          + countNumber = 7
+                          + countType   = "sinceImagePushed"
+                          + countUnit   = "days"
+                          + tagStatus   = "untagged"
+                        }
+                    },
+                  + {
+                      + action       = {
+                          + type = "expire"
+                        }
+                      + description  = "Keep the 20 newest images for rollback"
+                      + rulePriority = 2
+                      + selection    = {
+                          + countNumber = 20
+                          + countType   = "imageCountMoreThan"
+                          + tagStatus   = "any"
+                        }
+                    },
+                ]
+            }
+        )
+      + region      = "us-east-1"
+      + registry_id = (known after apply)
+      + repository  = "taskapp/api"
+    }
+
+  # aws_ecr_lifecycle_policy.app["web"] will be created
+  + resource "aws_ecr_lifecycle_policy" "app" {
+      + id          = (known after apply)
+      + policy      = jsonencode(
+            {
+              + rules = [
+                  + {
+                      + action       = {
+                          + type = "expire"
+                        }
+                      + description  = "Untagged layers left by failed pushes"
+                      + rulePriority = 1
+                      + selection    = {
+                          + countNumber = 7
+                          + countType   = "sinceImagePushed"
+                          + countUnit   = "days"
+                          + tagStatus   = "untagged"
+                        }
+                    },
+                  + {
+                      + action       = {
+                          + type = "expire"
+                        }
+                      + description  = "Keep the 20 newest images for rollback"
+                      + rulePriority = 2
+                      + selection    = {
+                          + countNumber = 20
+                          + countType   = "imageCountMoreThan"
+                          + tagStatus   = "any"
+                        }
+                    },
+                ]
+            }
+        )
+      + region      = "us-east-1"
+      + registry_id = (known after apply)
+      + repository  = "taskapp/web"
+    }
+
+  # aws_ecr_repository.app["api"] will be created
+  + resource "aws_ecr_repository" "app" {
+      + arn                  = (known after apply)
+      + id                   = (known after apply)
+      + image_tag_mutability = "IMMUTABLE"
+      + name                 = "taskapp/api"
+      + region               = "us-east-1"
+      + registry_id          = (known after apply)
+      + repository_url       = (known after apply)
+      + tags_all             = {
+          + "ManagedBy" = "terraform-bootstrap"
+          + "Project"   = "taskapp"
+          + "Repo"      = "MuhammadAbraiz/secure-ecs-three-tier"
+        }
+
+      + encryption_configuration {
+          + encryption_type = "KMS"
+          + kms_key         = (known after apply)
+        }
+
+      + image_scanning_configuration {
+          + scan_on_push = true
+        }
+    }
+
+  # aws_ecr_repository.app["web"] will be created
+  + resource "aws_ecr_repository" "app" {
+      + arn                  = (known after apply)
+      + id                   = (known after apply)
+      + image_tag_mutability = "IMMUTABLE"
+      + name                 = "taskapp/web"
+      + region               = "us-east-1"
+      + registry_id          = (known after apply)
+      + repository_url       = (known after apply)
+      + tags_all             = {
+          + "ManagedBy" = "terraform-bootstrap"
+          + "Project"   = "taskapp"
+          + "Repo"      = "MuhammadAbraiz/secure-ecs-three-tier"
+        }
+
+      + encryption_configuration {
+          + encryption_type = "KMS"
+          + kms_key         = (known after apply)
+        }
+
+      + image_scanning_configuration {
+          + scan_on_push = true
+        }
+    }
+
+  # aws_iam_policy.workload_boundary will be created
+  + resource "aws_iam_policy" "workload_boundary" {
+      + arn              = (known after apply)
+      + attachment_count = (known after apply)
+      + description      = "Permissions boundary for every role the taskapp pipeline creates"
+      + id               = (known after apply)
+      + name             = "taskapp-workload-boundary"
+      + name_prefix      = (known after apply)
+      + path             = "/"
+      + policy           = jsonencode(
+            {
+              + Statement = [
+                  + {
+                      + Action   = [
+                          + "logs:PutLogEvents",
+                          + "logs:DescribeLogStreams",
+                          + "logs:CreateLogStream",
+                        ]
+                      + Effect   = "Allow"
+                      + Resource = "arn:aws:logs:us-east-1:111122223333:log-group:/taskapp/*"
+                      + Sid      = "Step1WriteProjectLogs"
+                    },
+                  + {
+                      + Action   = "logs:DescribeLogGroups"
+                      + Effect   = "Allow"
+                      + Resource = "*"
+                      + Sid      = "Step1DescribeLogGroups"
+                    },
+                ]
+              + Version   = "2012-10-17"
+            }
+        )
+      + policy_id        = (known after apply)
+      + tags_all         = {
+          + "ManagedBy" = "terraform-bootstrap"
+          + "Project"   = "taskapp"
+          + "Repo"      = "MuhammadAbraiz/secure-ecs-three-tier"
+        }
+    }
+
+  # aws_iam_role.apply will be created
+  + resource "aws_iam_role" "apply" {
+      + arn                   = (known after apply)
+      + assume_role_policy    = jsonencode(
+            {
+              + Statement = [
+                  + {
+                      + Action    = "sts:AssumeRoleWithWebIdentity"
+                      + Condition = {
+                          + StringEquals = {
+                              + "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+                              + "token.actions.githubusercontent.com:ref" = "refs/heads/main"
+                              + "token.actions.githubusercontent.com:sub" = "repo:MuhammadAbraiz@98274826/secure-ecs-three-tier@1493171816:environment:production"
+                            }
+                        }
+                      + Effect    = "Allow"
+                      + Principal = {
+                          + Federated = "arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com"
+                        }
+                    },
+                ]
+              + Version   = "2012-10-17"
+            }
+        )
+      + create_date           = (known after apply)
+      + description           = "Terraform apply from the approved production environment."
+      + force_detach_policies = false
+      + id                    = (known after apply)
+      + managed_policy_arns   = (known after apply)
+      + max_session_duration  = 3600
+      + name                  = "taskapp-apply"
+      + name_prefix           = (known after apply)
+      + path                  = "/"
+      + tags_all              = {
+          + "ManagedBy" = "terraform-bootstrap"
+          + "Project"   = "taskapp"
+          + "Repo"      = "MuhammadAbraiz/secure-ecs-three-tier"
+        }
+      + unique_id             = (known after apply)
+
+      + inline_policy (known after apply)
+    }
+
+  # aws_iam_role.plan will be created
+  + resource "aws_iam_role" "plan" {
+      + arn                   = (known after apply)
+      + assume_role_policy    = jsonencode(
+            {
+              + Statement = [
+                  + {
+                      + Action    = "sts:AssumeRoleWithWebIdentity"
+                      + Condition = {
+                          + StringEquals = {
+                              + "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+                              + "token.actions.githubusercontent.com:sub" = [
+                                  + "repo:MuhammadAbraiz@98274826/secure-ecs-three-tier@1493171816:pull_request",
+                                  + "repo:MuhammadAbraiz@98274826/secure-ecs-three-tier@1493171816:ref:refs/heads/main",
+                                ]
+                            }
+                        }
+                      + Effect    = "Allow"
+                      + Principal = {
+                          + Federated = "arn:aws:iam::111122223333:oidc-provider/token.actions.githubusercontent.com"
+                        }
+                    },
+                ]
+              + Version   = "2012-10-17"
+            }
+        )
+      + create_date           = (known after apply)
+      + description           = "Terraform plan from pull requests and main. Read-only."
+      + force_detach_policies = false
+      + id                    = (known after apply)
+      + managed_policy_arns   = (known after apply)
+      + max_session_duration  = 3600
+      + name                  = "taskapp-plan"
+      + name_prefix           = (known after apply)
+      + path                  = "/"
+      + tags_all              = {
+          + "ManagedBy" = "terraform-bootstrap"
+          + "Project"   = "taskapp"
+          + "Repo"      = "MuhammadAbraiz/secure-ecs-three-tier"
+        }
+      + unique_id             = (known after apply)
+
+      + inline_policy (known after apply)
+    }
+
+  # aws_iam_role_policy.apply will be created
+  + resource "aws_iam_role_policy" "apply" {
+      + id          = (known after apply)
+      + name        = "apply"
+      + name_prefix = (known after apply)
+      + policy      = (known after apply)
+      + role        = (known after apply)
+    }
+
+  # aws_iam_role_policy.plan will be created
+  + resource "aws_iam_role_policy" "plan" {
+      + id          = (known after apply)
+      + name        = "plan"
+      + name_prefix = (known after apply)
+      + policy      = (known after apply)
+      + role        = (known after apply)
+    }
+
+  # aws_iam_role_policy_attachment.apply_readonly will be created
+  + resource "aws_iam_role_policy_attachment" "apply_readonly" {
+      + id         = (known after apply)
+      + policy_arn = "arn:aws:iam::aws:policy/ReadOnlyAccess"
+      + role       = "taskapp-apply"
+    }
+
+  # aws_iam_role_policy_attachment.plan_readonly will be created
+  + resource "aws_iam_role_policy_attachment" "plan_readonly" {
+      + id         = (known after apply)
+      + policy_arn = "arn:aws:iam::aws:policy/ReadOnlyAccess"
+      + role       = "taskapp-plan"
+    }
+
+  # aws_kms_alias.main will be created
+  + resource "aws_kms_alias" "main" {
+      + arn            = (known after apply)
+      + id             = (known after apply)
+      + name           = "alias/taskapp"
+      + name_prefix    = (known after apply)
+      + region         = "us-east-1"
+      + target_key_arn = (known after apply)
+      + target_key_id  = (known after apply)
+    }
+
+  # aws_kms_key.main will be created
+  + resource "aws_kms_key" "main" {
+      + arn                                = (known after apply)
+      + bypass_policy_lockout_safety_check = false
+      + customer_master_key_spec           = "SYMMETRIC_DEFAULT"
+      + deletion_window_in_days            = 30
+      + description                        = "taskapp: state, ECR, logs, RDS, S3, secrets"
+      + enable_key_rotation                = true
+      + id                                 = (known after apply)
+      + is_enabled                         = true
+      + key_id                             = (known after apply)
+      + key_usage                          = "ENCRYPT_DECRYPT"
+      + multi_region                       = (known after apply)
+      + policy                             = jsonencode(
+            {
+              + Statement = [
+                  + {
+                      + Action    = "kms:*"
+                      + Effect    = "Allow"
+                      + Principal = {
+                          + AWS = "arn:aws:iam::111122223333:root"
+                        }
+                      + Resource  = "*"
+                      + Sid       = "EnableIamPolicies"
+                    },
+                  + {
+                      + Action    = [
+                          + "kms:ReEncrypt*",
+                          + "kms:GenerateDataKey*",
+                          + "kms:Encrypt",
+                          + "kms:Describe*",
+                          + "kms:Decrypt",
+                        ]
+                      + Condition = {
+                          + ArnLike = {
+                              + "kms:EncryptionContext:aws:logs:arn" = "arn:aws:logs:us-east-1:111122223333:log-group:/taskapp/*"
+                            }
+                        }
+                      + Effect    = "Allow"
+                      + Principal = {
+                          + Service = "logs.us-east-1.amazonaws.com"
+                        }
+                      + Resource  = "*"
+                      + Sid       = "CloudWatchLogsForProjectLogGroups"
+                    },
+                ]
+              + Version   = "2012-10-17"
+            }
+        )
+      + region                             = "us-east-1"
+      + rotation_period_in_days            = 365
+      + tags_all                           = {
+          + "ManagedBy" = "terraform-bootstrap"
+          + "Project"   = "taskapp"
+          + "Repo"      = "MuhammadAbraiz/secure-ecs-three-tier"
+        }
+    }
+
+  # aws_s3_bucket.state will be created
+  + resource "aws_s3_bucket" "state" {
+      + acceleration_status         = (known after apply)
+      + acl                         = (known after apply)
+      + arn                         = (known after apply)
+      + bucket                      = "taskapp-tfstate-111122223333"
+      + bucket_domain_name          = (known after apply)
+      + bucket_namespace            = (known after apply)
+      + bucket_prefix               = (known after apply)
+      + bucket_region               = (known after apply)
+      + bucket_regional_domain_name = (known after apply)
+      + force_destroy               = false
+      + hosted_zone_id              = (known after apply)
+      + id                          = (known after apply)
+      + object_lock_enabled         = (known after apply)
+      + policy                      = (known after apply)
+      + region                      = "us-east-1"
+      + request_payer               = (known after apply)
+      + tags_all                    = {
+          + "ManagedBy" = "terraform-bootstrap"
+          + "Project"   = "taskapp"
+          + "Repo"      = "MuhammadAbraiz/secure-ecs-three-tier"
+        }
+      + website_domain              = (known after apply)
+      + website_endpoint            = (known after apply)
+
+      + cors_rule (known after apply)
+
+      + grant (known after apply)
+
+      + lifecycle_rule (known after apply)
+
+      + logging (known after apply)
+
+      + object_lock_configuration (known after apply)
+
+      + replication_configuration (known after apply)
+
+      + server_side_encryption_configuration (known after apply)
+
+      + versioning (known after apply)
+
+      + website (known after apply)
+    }
+
+  # aws_s3_bucket_lifecycle_configuration.state will be created
+  + resource "aws_s3_bucket_lifecycle_configuration" "state" {
+      + bucket                                 = (known after apply)
+      + expected_bucket_owner                  = (known after apply)
+      + id                                     = (known after apply)
+      + region                                 = "us-east-1"
+      + transition_default_minimum_object_size = "all_storage_classes_128K"
+
+      + rule {
+          + id     = "expire-saved-plans"
+          + status = "Enabled"
+            # (1 unchanged attribute hidden)
+
+          + expiration {
+              + days                         = 1
+              + expired_object_delete_marker = false
+            }
+
+          + filter {
+              + prefix = "plans/"
+            }
+
+          + noncurrent_version_expiration {
+              + noncurrent_days = 1
+            }
+        }
+      + rule {
+          + id     = "trim-state-history"
+          + status = "Enabled"
+            # (1 unchanged attribute hidden)
+
+          + filter {
+              + prefix = "state/"
+            }
+
+          + noncurrent_version_expiration {
+              + newer_noncurrent_versions = 30
+              + noncurrent_days           = 90
+            }
+        }
+      + rule {
+          + id     = "abort-incomplete-uploads"
+          + status = "Enabled"
+            # (1 unchanged attribute hidden)
+
+          + abort_incomplete_multipart_upload {
+              + days_after_initiation = 1
+            }
+
+          + filter {
+                # (1 unchanged attribute hidden)
+            }
+        }
+    }
+
+  # aws_s3_bucket_ownership_controls.state will be created
+  + resource "aws_s3_bucket_ownership_controls" "state" {
+      + bucket = (known after apply)
+      + id     = (known after apply)
+      + region = "us-east-1"
+
+      + rule {
+          + object_ownership = "BucketOwnerEnforced"
+        }
+    }
+
+  # aws_s3_bucket_policy.state will be created
+  + resource "aws_s3_bucket_policy" "state" {
+      + bucket = (known after apply)
+      + id     = (known after apply)
+      + policy = (known after apply)
+      + region = "us-east-1"
+    }
+
+  # aws_s3_bucket_public_access_block.state will be created
+  + resource "aws_s3_bucket_public_access_block" "state" {
+      + block_public_acls       = true
+      + block_public_policy     = true
+      + bucket                  = (known after apply)
+      + id                      = (known after apply)
+      + ignore_public_acls      = true
+      + region                  = "us-east-1"
+      + restrict_public_buckets = true
+    }
+
+  # aws_s3_bucket_server_side_encryption_configuration.state will be created
+  + resource "aws_s3_bucket_server_side_encryption_configuration" "state" {
+      + bucket = (known after apply)
+      + id     = (known after apply)
+      + region = "us-east-1"
+
+      + rule {
+          + blocked_encryption_types = (known after apply)
+          + bucket_key_enabled       = true
+
+          + apply_server_side_encryption_by_default {
+              + kms_master_key_id = (known after apply)
+              + sse_algorithm     = "aws:kms"
+            }
+        }
+    }
+
+  # aws_s3_bucket_versioning.state will be created
+  + resource "aws_s3_bucket_versioning" "state" {
+      + bucket = (known after apply)
+      + id     = (known after apply)
+      + region = "us-east-1"
+
+      + versioning_configuration {
+          + mfa_delete = (known after apply)
+          + status     = "Enabled"
+        }
+    }
+
+Plan: 21 to add, 0 to change, 0 to destroy.
+
+Changes to Outputs:
+  + apply_role_arn        = (known after apply)
+  + ecr_repositories      = {
+      + api = (known after apply)
+      + web = (known after apply)
+    }
+  + kms_key_arn           = (known after apply)
+  + plan_role_arn         = (known after apply)
+  + state_bucket          = (known after apply)
+  + workload_boundary_arn = (known after apply)
+
+ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
+
+Saved the plan to: boot.tfplan
+
+To perform exactly these actions, run the following command to apply:
+    terraform apply "boot.tfplan"

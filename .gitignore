@@ -1,0 +1,24 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+tfplan.json
+crash.log
+# Real values (account ID, email) never go to git. See *.tfvars.example.
+*.tfvars
+!*.tfvars.example
+# Backend config with the real bucket and key ARN. See *.hcl.example.
+bootstrap.hcl
+backend.hcl
+
+# Pipeline scratch files
+plan.log
+apply.log
+checkov.json
+summary.md
+.build/
+
+# Unredacted evidence (account IDs, ARNs). Redacted copies go in evidence/.
+evidence/raw/

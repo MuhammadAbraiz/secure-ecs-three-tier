@@ -1,0 +1,4 @@
+# Copy to bootstrap.hcl (git-ignored) and fill in from `terraform output`.
+# terraform init -backend-config=bootstrap.hcl -migrate-state
+bucket     = "taskapp-tfstate-111111111111"
+kms_key_id = "arn:aws:kms:us-east-1:111111111111:key/00000000-0000-0000-0000-000000000000"
