@@ -55,7 +55,8 @@ if [ "$app" = api ]; then
   [ "$code" = 404 ] || fail "/docs returned $code, expected 404"
   check "/docs is not exposed"
 else
-  headers=$(curl --silent --fail --dump-header - --output /dev/null "$base/")
+  # HTTP header lines end in \r\n; strip \r so "$" anchors match.
+  headers=$(curl --silent --fail --dump-header - --output /dev/null "$base/" | tr -d '\r')
   for h in "content-security-policy: default-src 'self'" "strict-transport-security" "x-content-type-options: nosniff" "referrer-policy: no-referrer"; do
     grep -qi "^${h}" <<<"$headers" || fail "missing header: $h"
   done
@@ -65,7 +66,7 @@ else
   config=$(curl --silent --fail "$base/config.json")
   [ "$config" = '{"cognitoDomain":"auth.example.com","clientId":"smoke-client"}' ] || fail "unexpected /config.json: $config"
   check "/config.json rendered from the environment"
-  headers=$(curl --silent --fail --dump-header - --output /dev/null "$base/config.json")
+  headers=$(curl --silent --fail --dump-header - --output /dev/null "$base/config.json" | tr -d '\r')
   grep -qi "^content-security-policy" <<<"$headers" || fail "security headers missing on /config.json"
   check "security headers on /config.json too"
 fi
