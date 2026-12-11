@@ -1,0 +1,190 @@
+name: pr
+
+on:
+  pull_request:
+    branches: [main]
+
+# Nothing by default. Each job asks for what it needs.
+permissions: {}
+
+# The secrets below are identifiers (role ARNs, bucket, account ID), not
+# credentials. They are secrets so GitHub masks the account ID in public logs.
+# Access is controlled on the AWS side: each role trusts one repo by ID and
+# one branch, PR or environment.
+
+concurrency:
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  TF_VERSION: 1.17.2
+  CHECKOV_VERSION: 3.4.14
+  AWS_REGION: us-east-1
+  STACK: infra/network
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+
+jobs:
+  checks:
+    name: fmt + validate
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: terraform fmt
+        run: terraform fmt -check -recursive
+
+      - name: terraform validate
+        run: |
+          for dir in bootstrap "$STACK"; do
+            terraform -chdir="$dir" init -backend=false -lockfile=readonly -no-color > /dev/null
+            terraform -chdir="$dir" validate -no-color
+          done
+
+  # Runs beside the plan, not before it: a finding here should not hide the
+  # plan from the reviewer. Both must pass before merge.
+  scan-code:
+    name: scan code
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkov (code)
+        run: |
+          pipx install "checkov==${CHECKOV_VERSION}" > /dev/null
+          checkov -d . --framework terraform github_actions --compact --quiet
+
+  plan:
+    name: plan + scan plan
+    needs: checks
+    # GitHub gives fork PRs no OIDC token anyway. This makes the rule explicit.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    # contents: read to check out; id-token: write to sign in to AWS with OIDC.
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TF_VAR_aws_account_id: ${{ secrets.AWS_ACCOUNT_ID }}
+      TF_VAR_kms_key_arn: ${{ secrets.KMS_KEY_ARN }}
+      TF_VAR_workload_boundary_arn: ${{ secrets.WORKLOAD_BOUNDARY_ARN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      # The PR role can read state and nothing else in S3. It cannot take the
+      # lock or upload a plan, so a PR can never influence what main applies.
+      - name: AWS credentials (PR plan role)
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.PLAN_PR_ROLE_ARN }}
+          role-session-name: taskapp-pr-${{ github.run_id }}-${{ github.run_attempt }}
+          aws-region: ${{ env.AWS_REGION }}
+          allowed-account-ids: ${{ secrets.AWS_ACCOUNT_ID }}
+          mask-aws-account-id: true
+
+      - name: terraform init
+        env:
+          STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
+          KMS_KEY_ARN: ${{ secrets.KMS_KEY_ARN }}
+        run: |
+          terraform -chdir="$STACK" init -no-color -lockfile=readonly \
+            -backend-config="bucket=${STATE_BUCKET}" \
+            -backend-config="kms_key_id=${KMS_KEY_ARN}" > /dev/null
+
+      # A preview only, so no lock. The raw plan goes to a file, never to the
+      # public log, because plans can contain sensitive values.
+      - name: terraform plan
+        run: |
+          set +e
+          terraform -chdir="$STACK" plan -no-color -lock=false -out=tfplan > plan.log 2>&1
+          code=$?
+          set -e
+          if [ "$code" -ne 0 ]; then
+            echo "::error::terraform plan failed"
+            grep -A3 -E '^(Error|│ Error)' plan.log | head -n 20
+            exit "$code"
+          fi
+          terraform -chdir="$STACK" show -json tfplan > tfplan.json
+          grep -E '^(Plan:|No changes)' plan.log || true
+
+      - name: Checkov (plan)
+        id: checkov
+        run: |
+          pipx install "checkov==${CHECKOV_VERSION}" > /dev/null
+          set +e
+          checkov -f tfplan.json --framework terraform_plan \
+            --repo-root-for-plan-enrichment "$STACK" \
+            --quiet --compact -o json > checkov.json 2> checkov.err
+          echo "exit=$?" >> "$GITHUB_OUTPUT"
+
+      - name: Summary
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          bash scripts/plan-summary.sh tfplan.json checkov.json "PR #${PR_NUMBER}" "$HEAD_SHA" > summary.md
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plan-summary
+          path: summary.md
+          retention-days: 1
+
+      - name: Fail on Checkov findings
+        if: steps.checkov.outputs.exit != '0'
+        run: |
+          echo "::error::Checkov found failed checks in the plan. See the PR comment."
+          exit 1
+
+  # Separate job so the token that can write PR comments never sits next to
+  # AWS credentials or Terraform.
+  comment:
+    name: PR comment
+    needs: plan
+    if: always() && needs.plan.result != 'skipped'
+    runs-on: ubuntu-24.04
+    # pull-requests: write to post the plan summary comment. Nothing else.
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plan-summary
+
+      # One comment per PR, updated in place on every push.
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const fs = require('fs');
+            const marker = '<!-- taskapp-plan -->';
+            const body = fs.readFileSync('summary.md', 'utf8').slice(0, 60000);
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
+            const existing = comments.find(c => c.user.type === 'Bot' && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({ owner, repo, comment_id: existing.id, body });
+            } else {
+              await github.rest.issues.createComment({ owner, repo, issue_number, body });
+            }
