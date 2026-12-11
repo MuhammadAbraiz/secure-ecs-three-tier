@@ -7,6 +7,12 @@ terraform {
       source  = "hashicorp/aws"
       version = "~> 6.0"
     }
+    # Only for the ECR signing configuration, which the aws provider does not
+    # have yet. awscc is generated from the CloudFormation resource schemas.
+    awscc = {
+      source  = "hashicorp/awscc"
+      version = "~> 1.112"
+    }
   }
 
   # The first apply ran with local state, because this stack creates the
@@ -36,6 +42,10 @@ provider "aws" {
       Repo      = "${var.github_owner}/${var.github_repo}"
     }
   }
+}
+
+provider "awscc" {
+  region = var.region
 }
 
 data "aws_caller_identity" "current" {}

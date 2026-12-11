@@ -1,0 +1,36 @@
+# Rendered at container start by the image's entrypoint (envsubst), limited to
+# COGNITO_* variables by NGINX_ENVSUBST_FILTER. The output goes to a tmpfs,
+# because the container's root file system is read-only.
+server {
+    listen 8080;
+    server_tokens off;
+    root /usr/share/nginx/html;
+
+    # The ALB checks this; no headers or logs needed.
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    # Run-time settings for the single-page app, so one image works anywhere.
+    location = /config.json {
+        include /etc/nginx/conf.d/security-headers.inc;
+        add_header Cache-Control "no-store" always;
+        default_type application/json;
+        return 200 '{"cognitoDomain":"${COGNITO_DOMAIN}","clientId":"${COGNITO_CLIENT_ID}"}';
+    }
+
+    # Vite puts a content hash in every asset file name, so they never change.
+    location /assets/ {
+        include /etc/nginx/conf.d/security-headers.inc;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        try_files $uri =404;
+    }
+
+    location / {
+        include /etc/nginx/conf.d/security-headers.inc;
+        add_header Cache-Control "no-cache" always;
+        try_files $uri /index.html;
+    }
+}

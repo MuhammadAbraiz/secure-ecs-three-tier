@@ -1,0 +1,8 @@
+# Runtime dependencies. requirements.txt is generated from this file with a
+# SHA-256 for every package (see the comment at its top).
+fastapi
+uvicorn
+sqlalchemy
+psycopg[binary]
+pyjwt[crypto]
+boto3

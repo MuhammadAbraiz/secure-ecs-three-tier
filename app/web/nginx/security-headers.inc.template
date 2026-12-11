@@ -1,0 +1,8 @@
+# Included in every location: nginx drops server-level add_header lines in any
+# location that sets its own, which is an easy way to lose these headers.
+add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://${COGNITO_DOMAIN}; form-action 'self' https://${COGNITO_DOMAIN}; frame-ancestors 'none'; base-uri 'none'; object-src 'none'" always;
+add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+add_header X-Content-Type-Options "nosniff" always;
+add_header Referrer-Policy "no-referrer" always;
+add_header Cross-Origin-Opener-Policy "same-origin" always;
+add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
