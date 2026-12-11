@@ -5,6 +5,10 @@ a FastAPI API, and PostgreSQL on RDS, running on ECS Fargate in private subnets,
 deployed only through an approval-gated Terraform pipeline. Every security
 control has a test that shows it working.
 
+![Target architecture](docs/architecture.png)
+
+*Target architecture, drawn with the official AWS Architecture Icons.*
+
 This repo is built in steps, and I write up each step as an article with every
 command and screenshot, so you can follow along in your own AWS account.
 
