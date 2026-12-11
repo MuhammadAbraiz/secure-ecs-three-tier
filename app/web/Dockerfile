@@ -1,7 +1,7 @@
 # checkov:skip=CKV_DOCKER_2:ECS ignores Dockerfile HEALTHCHECK; the task definition and the ALB check /healthz.
 # Base images are pinned by digest. Docker pulls by the digest; the tag is for
 # people and for Dependabot, which updates both together.
-FROM node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS build
+FROM node:25-trixie-slim@sha256:aabbe39553d15ede8a97cc60c9e1a97034ff772afcf696ea42b94e7f5f2ec71b AS build
 WORKDIR /build
 COPY package.json package-lock.json ./
 # npm ci installs exactly the lock file and checks every package's integrity
