@@ -27,8 +27,9 @@ Every change to this repo follows these rules. A pull request that breaks one is
 ## Pipeline
 
 1. Pull requests plan with a read-only role. Only an approved job on `main` applies, and it applies the saved plan that was reviewed.
-2. Checkov and Trivy run on every pull request and on every plan that will be applied. Findings block. A skip needs a comment that says why.
-3. Images are built once, pushed by digest, signed, and verified before ECS starts a task.
+2. Checkov scans the Terraform code and workflows on every pull request, and every plan that will be applied. Trivy scans every container image before it is pushed. Findings block. A skip needs a comment that says why.
+3. Scanners are installed as pinned releases with verified checksums, not as third-party actions. In March 2026 attackers force-pushed 76 of 77 `trivy-action` tags to a credential stealer (GHSA-69fq-xp46-6x23); a tag is not a version.
+4. Images are built once, pushed by digest, signed, and verified before ECS starts a task.
 
 ## Evidence
 

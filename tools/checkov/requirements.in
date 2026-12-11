@@ -1,0 +1,4 @@
+# Regenerate requirements.txt (every package pinned with its SHA-256):
+#   uv pip compile requirements.in --generate-hashes --python-version 3.12 \
+#     --python-platform x86_64-unknown-linux-gnu --no-header -o requirements.txt
+checkov==3.4.14

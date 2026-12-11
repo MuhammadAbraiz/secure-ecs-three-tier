@@ -1,12 +1,25 @@
 version: 2
+# A new release waits 7 days before Dependabot proposes it. Compromised
+# releases (trivy 0.69.4, the tj-actions tags) were caught within hours, so a
+# short wait keeps them out without falling far behind.
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
   - package-ecosystem: terraform
     directories:
       - /bootstrap
       - /infra/network
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
+  - package-ecosystem: pip
+    directory: /tools/checkov
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
