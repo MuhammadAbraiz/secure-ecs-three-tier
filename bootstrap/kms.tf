@@ -58,7 +58,10 @@ data "aws_iam_policy_document" "kms" {
       # The encryption context value is a string (Access Analyzer TYPE_MISMATCH).
       test     = "StringLike"
       variable = "kms:EncryptionContext:aws:logs:arn"
-      values   = ["arn:${local.partition}:logs:${var.region}:${local.account_id}:log-group:${local.log_prefix}*"]
+      values = [
+        "arn:${local.partition}:logs:${var.region}:${local.account_id}:log-group:${local.log_prefix}*",
+        "arn:${local.partition}:logs:${var.region}:${local.account_id}:log-group:/aws/route53/${var.project}-*",
+      ]
     }
   }
 }

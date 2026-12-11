@@ -54,3 +54,12 @@ variable "monthly_budget_usd" {
   type    = number
   default = 25
 }
+
+variable "domain_name" {
+  description = "Apex domain for the public hosted zone. Kept in terraform.tfvars, not in git."
+  type        = string
+  validation {
+    condition     = can(regex("^([a-z0-9-]+\\.)+[a-z]{2,}$", var.domain_name))
+    error_message = "Must be a lowercase domain name such as example.com."
+  }
+}
