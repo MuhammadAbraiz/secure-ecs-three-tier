@@ -156,6 +156,72 @@ jobs:
           echo "::error::Checkov found failed checks in the plan. See the PR comment."
           exit 1
 
+  test-api:
+    name: test api
+    runs-on: ubuntu-24.04
+    # contents: read to check out. Nothing else.
+    permissions:
+      contents: read
+    services:
+      postgres:
+        # postgres:17-alpine
+        image: postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+        env:
+          POSTGRES_PASSWORD: ci-only
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: pytest (against PostgreSQL 17)
+        working-directory: app/api
+        env:
+          TEST_PG_HOST: localhost
+          TEST_PG_PASSWORD: ci-only
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet --require-hashes --no-deps -r requirements.txt -r requirements-dev.txt
+          "$RUNNER_TEMP/venv/bin/python" -m pytest -q -p no:cacheprovider
+
+  # Same build, scan and smoke test as images.yml, without AWS and without push.
+  image:
+    name: image (${{ matrix.app }})
+    runs-on: ubuntu-24.04-arm
+    # contents: read to check out. Nothing else.
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [api, web]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        env:
+          APP: ${{ matrix.app }}
+        run: docker build --platform linux/arm64 --pull -t "local/${APP}:pr" "app/${APP}"
+      - name: Install Trivy (pinned, checksum verified)
+        run: bash scripts/install-trivy.sh
+      - name: Trivy scan
+        env:
+          APP: ${{ matrix.app }}
+        run: |
+          trivy image --quiet --no-progress --scanners vuln,secret \
+            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+            --format table --output trivy.txt "local/${APP}:pr" || code=$?
+          { echo "### Trivy: ${APP}"; echo '```'; cat trivy.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "${code:-0}"
+      - name: Smoke test
+        env:
+          APP: ${{ matrix.app }}
+        run: bash scripts/smoke-test.sh "$APP" "local/${APP}:pr"
+
   # Separate job so the token that can write PR comments never sits next to
   # AWS credentials or Terraform.
   comment:

@@ -49,10 +49,16 @@ $cases = @(
   @("$Project-apply", 'iam:DeleteRolePermissionsBoundary', "arn:aws:iam::${account}:role/$Project-x", 'explicitDeny'),
   @("$Project-apply", 'iam:UpdateAssumeRolePolicy', "arn:aws:iam::${account}:role/$Project-apply", 'explicitDeny'),
   @("$Project-apply", 'iam:PutRolePolicy', "arn:aws:iam::${account}:role/$Project-plan-pr", 'explicitDeny'),
-  @("$Project-apply", 'ec2:CreateVpc', '*', 'allowed')
+  @("$Project-apply", 'ec2:CreateVpc', '*', 'allowed'),
+  @("$Project-images", 'ecr:PutImage', "arn:aws:ecr:${Region}:${account}:repository/$Project/api", 'allowed'),
+  @("$Project-images", 'ecr:PutImage', "arn:aws:ecr:${Region}:${account}:repository/other/app", 'implicitDeny'),
+  @("$Project-images", 'ecr:BatchDeleteImage', "arn:aws:ecr:${Region}:${account}:repository/$Project/api", 'implicitDeny'),
+  @("$Project-images", 'ecr:SetRepositoryPolicy', "arn:aws:ecr:${Region}:${account}:repository/$Project/api", 'implicitDeny'),
+  @("$Project-images", 'signer:SignPayload', "arn:aws:signer:${Region}:${account}:/signing-profiles/someone_elses", 'implicitDeny'),
+  @("$Project-images", 's3:GetObject', "$b/state/network.tfstate", 'implicitDeny')
 )
 foreach ($c in $cases) {
-  Expect "$($c[0]) $($c[1]) $($c[2] -replace "^arn:aws:s3:::[^/]+/|^arn:aws:iam::\d+:", '')" $c[3] (Sim $c[0] $c[1] $c[2] $null)
+  Expect "$($c[0]) $($c[1]) $($c[2] -replace "^arn:aws:s3:::[^/]+/|^arn:aws:iam::\d+:|^arn:aws:(ecr|signer):[^:]+:\d+:/?", '')" $c[3] (Sim $c[0] $c[1] $c[2] $null)
 }
 
 # CreateRole with the boundary attached is allowed, without it is not.

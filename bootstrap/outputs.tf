@@ -34,3 +34,11 @@ output "hosted_zone_id" {
 output "name_servers" {
   value = aws_route53_zone.public.name_servers
 }
+
+output "images_role_arn" {
+  value = aws_iam_role.images.arn
+}
+
+output "signing_profile_arn" {
+  value = aws_signer_signing_profile.images.arn
+}

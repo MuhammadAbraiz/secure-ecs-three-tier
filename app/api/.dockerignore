@@ -1,0 +1,4 @@
+*
+!requirements.txt
+!taskapi/**
+**/__pycache__

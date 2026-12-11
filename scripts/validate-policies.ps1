@@ -19,7 +19,7 @@ function Test-Policy($name, $doc, $type, $resourceType) {
 
 $account = aws sts get-caller-identity --query Account --output text
 
-foreach ($role in "$Project-plan-pr", "$Project-plan", "$Project-apply") {
+foreach ($role in "$Project-plan-pr", "$Project-plan", "$Project-apply", "$Project-images") {
   $trust = aws iam get-role --role-name $role --query Role.AssumeRolePolicyDocument --output json
   Test-Policy "$role trust" $trust 'RESOURCE_POLICY' 'AWS::IAM::AssumeRolePolicyDocument'
   foreach ($p in (aws iam list-role-policies --role-name $role --query PolicyNames --output json | ConvertFrom-Json)) {

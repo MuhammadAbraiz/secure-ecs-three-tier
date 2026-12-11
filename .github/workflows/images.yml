@@ -1,0 +1,149 @@
+name: images
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "scripts/install-trivy.sh"
+      - ".github/workflows/images.yml"
+  workflow_dispatch:
+
+permissions: {}
+
+# The secrets below are identifiers, not credentials; see deploy.yml.
+
+concurrency:
+  group: images
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: us-east-1
+
+jobs:
+  test-api:
+    name: test api
+    runs-on: ubuntu-24.04
+    # contents: read to check out. Nothing else.
+    permissions:
+      contents: read
+    services:
+      postgres:
+        # postgres:17-alpine
+        image: postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+        env:
+          POSTGRES_PASSWORD: ci-only
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: pytest (against PostgreSQL 17)
+        working-directory: app/api
+        env:
+          TEST_PG_HOST: localhost
+          TEST_PG_PASSWORD: ci-only
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet --require-hashes --no-deps -r requirements.txt -r requirements-dev.txt
+          "$RUNNER_TEMP/venv/bin/python" -m pytest -q -p no:cacheprovider
+
+  build:
+    name: build, scan, push (${{ matrix.app }})
+    needs: test-api
+    # Fargate runs on Graviton, so build natively on an ARM runner.
+    runs-on: ubuntu-24.04-arm
+    # The images role only trusts jobs in this environment, which only main can use.
+    environment: images
+    # contents: read to check out; id-token: write to sign in to AWS with OIDC.
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [api, web]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build
+        env:
+          APP: ${{ matrix.app }}
+        run: docker build --platform linux/arm64 --pull -t "local/${APP}:${GITHUB_SHA}" "app/${APP}"
+
+      - name: Install Trivy (pinned, checksum verified)
+        run: bash scripts/install-trivy.sh
+
+      # Fails on HIGH or CRITICAL findings that have a fix available.
+      - name: Trivy scan
+        env:
+          APP: ${{ matrix.app }}
+        run: |
+          trivy image --quiet --no-progress --scanners vuln,secret \
+            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+            --format table --output trivy.txt "local/${APP}:${GITHUB_SHA}" || code=$?
+          { echo "### Trivy: ${APP}"; echo '```'; cat trivy.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "${code:-0}"
+
+      # Run the image the way ECS will: read-only root, no capabilities, no
+      # privilege escalation, tmpfs only where it must write.
+      - name: Smoke test
+        env:
+          APP: ${{ matrix.app }}
+        run: bash scripts/smoke-test.sh "$APP" "local/${APP}:${GITHUB_SHA}"
+
+      - name: AWS credentials (images role)
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.IMAGES_ROLE_ARN }}
+          role-session-name: taskapp-images-${{ github.run_id }}-${{ github.run_attempt }}
+          aws-region: ${{ env.AWS_REGION }}
+          allowed-account-ids: ${{ secrets.AWS_ACCOUNT_ID }}
+          mask-aws-account-id: true
+
+      # Tags are immutable in these repositories, so the commit SHA can only
+      # ever point at this build.
+      - name: Push
+        id: push
+        env:
+          APP: ${{ matrix.app }}
+          ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+        run: |
+          registry="${ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+          aws ecr get-login-password | docker login --username AWS --password-stdin "$registry" > /dev/null
+          image="${registry}/taskapp/${APP}:${GITHUB_SHA}"
+          docker tag "local/${APP}:${GITHUB_SHA}" "$image"
+          docker push --quiet "$image" > /dev/null
+          digest=$(aws ecr describe-images --repository-name "taskapp/${APP}" \
+            --image-ids "imageTag=${GITHUB_SHA}" --query 'imageDetails[0].imageDigest' --output text)
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+      # ECR signs on push with AWS Signer. Wait for it, and fail if it didn't.
+      - name: Confirm the signature
+        env:
+          APP: ${{ matrix.app }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          for _ in $(seq 1 30); do
+            status=$(aws ecr describe-image-signing-status --repository-name "taskapp/${APP}" \
+              --image-id "imageDigest=${DIGEST}" --query 'signingStatuses[0].status' --output text)
+            case "$status" in
+              COMPLETE) break ;;
+              FAILED) echo "::error::ECR could not sign ${DIGEST}"; exit 1 ;;
+            esac
+            sleep 5
+          done
+          [ "$status" = "COMPLETE" ] || { echo "::error::signing status: ${status}"; exit 1; }
+          {
+            echo "### ${APP}"
+            echo
+            echo "| Commit | Digest | Signature |"
+            echo "| --- | --- | --- |"
+            echo "| \`${GITHUB_SHA:0:7}\` | \`${DIGEST}\` | ${status} |"
+          } >> "$GITHUB_STEP_SUMMARY"

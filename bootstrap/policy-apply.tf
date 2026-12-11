@@ -188,7 +188,7 @@ data "aws_iam_policy_document" "apply" {
     sid       = "DenyBootstrapRoles"
     effect    = "Deny"
     actions   = ["iam:*"]
-    resources = [aws_iam_role.plan_pr.arn, aws_iam_role.plan.arn, aws_iam_role.apply.arn]
+    resources = [aws_iam_role.plan_pr.arn, aws_iam_role.plan.arn, aws_iam_role.apply.arn, aws_iam_role.images.arn]
   }
 
   statement {

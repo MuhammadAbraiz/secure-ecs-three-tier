@@ -16,6 +16,12 @@ PASS  taskapp-apply iam:DeleteRolePermissionsBoundary role/taskapp-x expected ex
 PASS  taskapp-apply iam:UpdateAssumeRolePolicy role/taskapp-apply  expected explicitDeny  got explicitDeny
 PASS  taskapp-apply iam:PutRolePolicy role/taskapp-plan-pr         expected explicitDeny  got explicitDeny
 PASS  taskapp-apply ec2:CreateVpc *                                expected allowed       got allowed
+PASS  taskapp-images ecr:PutImage repository/taskapp/api           expected allowed       got allowed
+PASS  taskapp-images ecr:PutImage repository/other/app             expected implicitDeny  got implicitDeny
+PASS  taskapp-images ecr:BatchDeleteImage repository/taskapp/api   expected implicitDeny  got implicitDeny
+PASS  taskapp-images ecr:SetRepositoryPolicy repository/taskapp/api expected implicitDeny  got implicitDeny
+PASS  taskapp-images signer:SignPayload signing-profiles/someone_elses expected implicitDeny  got implicitDeny
+PASS  taskapp-images s3:GetObject state/network.tfstate            expected implicitDeny  got implicitDeny
 PASS  taskapp-apply iam:CreateRole with boundary                   expected allowed       got allowed
 PASS  taskapp-apply ec2:CreateVpc in eu-west-1                     expected explicitDeny  got explicitDeny
 PASS  taskapp-apply ec2:DeleteVpc tagged Project=other             expected explicitDeny  got explicitDeny
