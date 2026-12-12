@@ -44,3 +44,6 @@ Test-Policy "state bucket" $doc 'RESOURCE_POLICY' 'AWS::S3::Bucket'
 
 $doc = aws s3api get-bucket-policy --bucket "$Project-alb-logs-$account" --query Policy --output text
 Test-Policy "alb logs bucket" $doc 'RESOURCE_POLICY' 'AWS::S3::Bucket'
+
+$doc = aws s3api get-bucket-policy --bucket "$Project-jwks-$account" --query Policy --output text
+Test-Policy "jwks bucket" $doc 'RESOURCE_POLICY' 'AWS::S3::Bucket'
