@@ -42,3 +42,11 @@ output "images_role_arn" {
 output "signing_profile_arn" {
   value = aws_signer_signing_profile.images.arn
 }
+
+output "waf_log_group_arn" {
+  value = aws_cloudwatch_log_group.waf.arn
+}
+
+output "alb_logs_bucket" {
+  value = aws_s3_bucket.alb_logs.id
+}
