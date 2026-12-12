@@ -27,7 +27,7 @@ env:
   TF_VERSION: 1.17.2
   AWS_REGION: us-east-1
   # Applied in this order. A stack may read resources from the ones before it.
-  STACKS: infra/network infra/identity
+  STACKS: infra/network infra/identity infra/edge
   TF_IN_AUTOMATION: "true"
   TF_INPUT: "false"
   MAX_PLAN_AGE_SECONDS: 86400
