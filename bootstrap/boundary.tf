@@ -70,6 +70,15 @@ data "aws_iam_policy_document" "workload_boundary" {
     ]
   }
 
+  # Before tasks launch, a service revision lists no resolved images, so the
+  # hook reads the pinned digests from the task definition. Read-only, and
+  # it supports no resource or condition (Service Authorization Reference).
+  statement {
+    sid       = "Step5ReadTaskDefinitions"
+    actions   = ["ecs:DescribeTaskDefinition"]
+    resources = ["*"]
+  }
+
   # Step 5: the ECS infrastructure role. The same actions as the AWS managed
   # AmazonECSInfrastructureRolePolicyForLoadBalancers, limited to this
   # project's load balancer, plus invoking the project's hook functions.

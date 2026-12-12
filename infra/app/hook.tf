@@ -49,6 +49,14 @@ data "aws_iam_policy_document" "signature_check" {
       "arn:aws:ecs:${var.region}:${local.account_id}:service-revision/${var.project}/*",
     ]
   }
+  # Before tasks launch, the revision lists no resolved images; the hook
+  # reads the digests pinned in the task definition instead. No resource
+  # or condition is supported for this read-only call.
+  statement {
+    sid       = "ReadTaskDefinitions"
+    actions   = ["ecs:DescribeTaskDefinition"]
+    resources = ["*"]
+  }
   statement {
     sid       = "ReadSigningStatus"
     actions   = ["ecr:DescribeImageSigningStatus"]
@@ -99,4 +107,14 @@ resource "aws_lambda_function" "signature_check" {
   }
 
   depends_on = [aws_iam_role_policy.signature_check]
+}
+
+# IAM changes take a few seconds to reach every endpoint. When the hook's
+# permissions change, the services (which redeploy through the hook) wait,
+# so the first call isn't refused with the old policy.
+resource "time_sleep" "hook_permissions" {
+  create_duration = "30s"
+  triggers = {
+    policy = aws_iam_role_policy.signature_check.policy
+  }
 }
