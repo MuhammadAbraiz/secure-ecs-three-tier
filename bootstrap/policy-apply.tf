@@ -273,8 +273,10 @@ data "aws_iam_policy_document" "apply" {
     effect    = "Deny"
     actions   = ["elasticloadbalancing:CreateListener", "elasticloadbalancing:ModifyListener"]
     resources = ["*"]
+    # Multi-valued key (Access Analyzer MISSING_QUALIFIER): deny if any value
+    # is not the allowed policy.
     condition {
-      test     = "StringNotEquals"
+      test     = "ForAnyValue:StringNotEquals"
       variable = "elasticloadbalancing:SecurityPolicy"
       values   = ["ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09"]
     }

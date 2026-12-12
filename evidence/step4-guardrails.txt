@@ -1,0 +1,46 @@
+PASS  put-object with SSE AES256                                   expected denied        got denied
+PASS  put-object with no header, encryption used                   expected aws:kms       got aws:kms
+PASS  taskapp-plan-pr s3:PutObject state/network.tfstate           expected explicitDeny  got explicitDeny
+PASS  taskapp-plan-pr s3:PutObject state/network.tfstate.tflock    expected explicitDeny  got explicitDeny
+PASS  taskapp-plan-pr s3:PutObject plans/main.tfplan               expected explicitDeny  got explicitDeny
+PASS  taskapp-plan-pr s3:GetObject state/network.tfstate           expected allowed       got allowed
+PASS  taskapp-plan-pr secretsmanager:GetSecretValue *              expected explicitDeny  got explicitDeny
+PASS  taskapp-plan s3:PutObject state/network.tfstate              expected implicitDeny  got implicitDeny
+PASS  taskapp-plan s3:PutObject state/network.tfstate.tflock       expected allowed       got allowed
+PASS  taskapp-plan s3:PutObject plans/main.tfplan                  expected allowed       got allowed
+PASS  taskapp-plan s3:GetObject plans/main.tfplan                  expected explicitDeny  got explicitDeny
+PASS  taskapp-apply s3:PutObject state/network.tfstate             expected allowed       got allowed
+PASS  taskapp-apply s3:PutObject plans/main.tfplan                 expected implicitDeny  got implicitDeny
+PASS  taskapp-apply iam:CreateRole role/taskapp-x                  expected implicitDeny  got implicitDeny
+PASS  taskapp-apply iam:DeleteRolePermissionsBoundary role/taskapp-x expected explicitDeny  got explicitDeny
+PASS  taskapp-apply iam:UpdateAssumeRolePolicy role/taskapp-apply  expected explicitDeny  got explicitDeny
+PASS  taskapp-apply iam:PutRolePolicy role/taskapp-plan-pr         expected explicitDeny  got explicitDeny
+PASS  taskapp-apply ec2:CreateVpc *                                expected allowed       got allowed
+PASS  taskapp-images ecr:PutImage repository/taskapp/api           expected allowed       got allowed
+PASS  taskapp-images ecr:PutImage repository/other/app             expected implicitDeny  got implicitDeny
+PASS  taskapp-images ecr:BatchDeleteImage repository/taskapp/api   expected implicitDeny  got implicitDeny
+PASS  taskapp-images ecr:SetRepositoryPolicy repository/taskapp/api expected implicitDeny  got implicitDeny
+PASS  taskapp-images signer:SignPayload signing-profiles/someone_elses expected implicitDeny  got implicitDeny
+PASS  taskapp-images s3:GetObject state/network.tfstate            expected implicitDeny  got implicitDeny
+PASS  taskapp-apply iam:CreateRole with boundary                   expected allowed       got allowed
+PASS  taskapp-apply ec2:CreateVpc in eu-west-1                     expected explicitDeny  got explicitDeny
+PASS  taskapp-apply ec2:DeleteVpc tagged Project=other             expected explicitDeny  got explicitDeny
+PASS  taskapp-apply HTTPS listener, old TLS policy 2016-08         expected explicitDeny  got explicitDeny
+PASS  taskapp-apply HTTPS listener, TLS 1.3/1.2 PQ policy          expected allowed       got allowed
+PASS  taskapp-apply HTTP listener (redirect only, no policy)       expected allowed       got allowed
+PASS  taskapp-apply load balancer not named taskapp-*              expected implicitDeny  got implicitDeny
+PASS  taskapp-apply DNS A record for app                           expected allowed       got allowed
+PASS  taskapp-apply DNS CNAME for app certificate validation       expected allowed       got allowed
+PASS  taskapp-apply DNS A record for apex                          expected implicitDeny  got implicitDeny
+PASS  taskapp-apply DNS NS record for app                          expected implicitDeny  got implicitDeny
+PASS  taskapp-apply create user pool tagged Project=taskapp        expected allowed       got allowed
+PASS  taskapp-apply create user pool tagged Project=other          expected implicitDeny  got implicitDeny
+PASS  taskapp-apply delete user pool                               expected explicitDeny  got explicitDeny
+PASS  taskapp-apply WAF logs to the project log group              expected allowed       got allowed
+PASS  taskapp-apply WAF logs to another log group                  expected explicitDeny  got explicitDeny
+PASS  taskapp-apply attach web ACL to another load balancer        expected implicitDeny  got implicitDeny
+PASS  boundary logs:PutLogEvents /taskapp/ stream                  expected allowed       got allowed
+PASS  boundary logs:CreateLogStream /taskapp/ stream               expected allowed       got allowed
+PASS  boundary logs:PutLogEvents other log group                   expected implicitDeny  got implicitDeny
+PASS  boundary s3:GetObject                                        expected implicitDeny  got implicitDeny
+PASS  boundary iam:CreateRole                                      expected implicitDeny  got implicitDeny

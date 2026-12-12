@@ -29,7 +29,8 @@ function Sim($role, $action, $resource, $ctx) {
   $cli = @('iam', 'simulate-principal-policy', '--policy-source-arn', $arn,
            '--action-names', $action, '--resource-arns', $resource,
            '--query', 'EvaluationResults[0].EvalDecision', '--output', 'text')
-  if ($ctx) { $cli += @('--context-entries', $ctx) }
+  # One context entry, or several as an array.
+  if ($ctx) { $cli += @('--context-entries') + @($ctx) }
   aws @cli
 }
 
@@ -71,7 +72,37 @@ Expect "$Project-apply ec2:CreateVpc in eu-west-1" 'explicitDeny' (Sim "$Project
 # Another project's VPC can't be deleted.
 Expect "$Project-apply ec2:DeleteVpc tagged Project=other" 'explicitDeny' (Sim "$Project-apply" 'ec2:DeleteVpc' "arn:aws:ec2:${Region}:${account}:vpc/vpc-0example" 'ContextKeyName=ec2:ResourceTag/Project,ContextKeyValues=other,ContextKeyType=string')
 
-# 4. The workload boundary: project log streams only, nothing else.
+# 4. Step 4 guardrails on the apply role. The domain is read from the
+#    git-ignored tfvars and never printed: labels say "app" and "apex".
+$domain = ((Select-String -Path "$PSScriptRoot/../bootstrap/terraform.tfvars" -Pattern '^\s*domain_name').Line -split '"')[1]
+$zoneId = (aws route53 list-hosted-zones-by-name --dns-name $domain --max-items 1 --query 'HostedZones[0].Id' --output text) -replace '^/hostedzone/', ''
+$zone   = "arn:aws:route53:::hostedzone/$zoneId"
+$alb    = "arn:aws:elasticloadbalancing:${Region}:${account}:loadbalancer/app/$Project-edge/0123456789abcdef"
+$waf    = "arn:aws:wafv2:${Region}:${account}:regional/webacl/$Project-edge/a1b2c3d4-5678-90ab-cdef-EXAMPLE11111"
+$wafLog = "arn:aws:logs:${Region}:${account}:log-group:aws-waf-logs-$Project"
+$apply  = "$Project-apply"
+function Ctx($key, $type, $value) { "ContextKeyName=$key,ContextKeyValues=$value,ContextKeyType=$type" }
+function Dns($name, $type) {
+  @((Ctx 'route53:ChangeResourceRecordSetsNormalizedRecordNames' 'stringList' $name),
+    (Ctx 'route53:ChangeResourceRecordSetsRecordTypes' 'stringList' $type))
+}
+
+Expect "$apply HTTPS listener, old TLS policy 2016-08" 'explicitDeny' (Sim $apply 'elasticloadbalancing:CreateListener' $alb (Ctx 'elasticloadbalancing:SecurityPolicy' 'stringList' 'ELBSecurityPolicy-2016-08'))
+Expect "$apply HTTPS listener, TLS 1.3/1.2 PQ policy" 'allowed' (Sim $apply 'elasticloadbalancing:CreateListener' $alb (Ctx 'elasticloadbalancing:SecurityPolicy' 'stringList' 'ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09'))
+Expect "$apply HTTP listener (redirect only, no policy)" 'allowed' (Sim $apply 'elasticloadbalancing:CreateListener' $alb $null)
+Expect "$apply load balancer not named $Project-*" 'implicitDeny' (Sim $apply 'elasticloadbalancing:CreateLoadBalancer' "arn:aws:elasticloadbalancing:${Region}:${account}:loadbalancer/app/other/0123456789abcdef" $null)
+Expect "$apply DNS A record for app" 'allowed' (Sim $apply 'route53:ChangeResourceRecordSets' $zone (Dns "app.$domain" 'A'))
+Expect "$apply DNS CNAME for app certificate validation" 'allowed' (Sim $apply 'route53:ChangeResourceRecordSets' $zone (Dns "_0a1b2c.app.$domain" 'CNAME'))
+Expect "$apply DNS A record for apex" 'implicitDeny' (Sim $apply 'route53:ChangeResourceRecordSets' $zone (Dns $domain 'A'))
+Expect "$apply DNS NS record for app" 'implicitDeny' (Sim $apply 'route53:ChangeResourceRecordSets' $zone (Dns "app.$domain" 'NS'))
+Expect "$apply create user pool tagged Project=$Project" 'allowed' (Sim $apply 'cognito-idp:CreateUserPool' '*' (Ctx "aws:RequestTag/Project" 'string' $Project))
+Expect "$apply create user pool tagged Project=other" 'implicitDeny' (Sim $apply 'cognito-idp:CreateUserPool' '*' (Ctx "aws:RequestTag/Project" 'string' 'other'))
+Expect "$apply delete user pool" 'explicitDeny' (Sim $apply 'cognito-idp:DeleteUserPool' "arn:aws:cognito-idp:${Region}:${account}:userpool/${Region}_EXAMPLE" (Ctx "aws:ResourceTag/Project" 'string' $Project))
+Expect "$apply WAF logs to the project log group" 'allowed' (Sim $apply 'wafv2:PutLoggingConfiguration' $waf (Ctx 'wafv2:LogDestinationResource' 'string' $wafLog))
+Expect "$apply WAF logs to another log group" 'explicitDeny' (Sim $apply 'wafv2:PutLoggingConfiguration' $waf (Ctx 'wafv2:LogDestinationResource' 'string' "arn:aws:logs:${Region}:${account}:log-group:aws-waf-logs-other"))
+Expect "$apply attach web ACL to another load balancer" 'implicitDeny' (Sim $apply 'wafv2:AssociateWebACL' "arn:aws:elasticloadbalancing:${Region}:${account}:loadbalancer/app/other/0123456789abcdef" $null)
+
+# 5. The workload boundary: project log streams only, nothing else.
 $bndDoc = aws iam get-policy-version --policy-arn $bnd --version-id (aws iam get-policy --policy-arn $bnd --query Policy.DefaultVersionId --output text) --query PolicyVersion.Document --output json | Out-String | ConvertFrom-Json | ConvertTo-Json -Depth 10 -Compress
 $bndFile = New-TemporaryFile
 [IO.File]::WriteAllText($bndFile, '[' + ($bndDoc | ConvertTo-Json) + ']')  # a JSON list of policy strings
