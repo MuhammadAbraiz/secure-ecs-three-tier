@@ -62,6 +62,8 @@ data "aws_iam_policy_document" "kms" {
         "arn:${local.partition}:logs:${var.region}:${local.account_id}:log-group:${local.log_prefix}*",
         "arn:${local.partition}:logs:${var.region}:${local.account_id}:log-group:/aws/route53/${var.project}-*",
         "arn:${local.partition}:logs:${var.region}:${local.account_id}:log-group:aws-waf-logs-${var.project}",
+        # RDS exports PostgreSQL logs to a group name it chooses.
+        "arn:${local.partition}:logs:${var.region}:${local.account_id}:log-group:/aws/rds/instance/${var.project}-*",
       ]
     }
   }
