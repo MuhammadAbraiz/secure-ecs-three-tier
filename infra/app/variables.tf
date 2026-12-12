@@ -60,7 +60,3 @@ variable "desired_count" {
   default     = 1
 }
 
-variable "signing_profile_name" {
-  description = "AWS Signer profile that ECR managed signing uses (bootstrap output signing_profile_arn)"
-  type        = string
-}

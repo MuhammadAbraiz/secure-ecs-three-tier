@@ -120,7 +120,8 @@ resource "aws_iam_role" "ecs_infrastructure" {
 }
 
 # AmazonECSInfrastructureRolePolicyForLoadBalancers, narrowed to this
-# stack's target groups and listener rules, plus the signature check hook.
+# stack's target groups and listener rules, plus the signature check hook
+# (in the bootstrap; the boundary allows invoking no other function).
 data "aws_iam_policy_document" "ecs_infrastructure" {
   statement {
     sid = "ReadLoadBalancer"
@@ -145,7 +146,7 @@ data "aws_iam_policy_document" "ecs_infrastructure" {
   statement {
     sid       = "RunSignatureCheck"
     actions   = ["lambda:InvokeFunction"]
-    resources = [aws_lambda_function.signature_check.arn]
+    resources = [data.aws_lambda_function.signature_check.arn]
   }
 }
 
@@ -153,4 +154,14 @@ resource "aws_iam_role_policy" "ecs_infrastructure" {
   name   = "infrastructure"
   role   = aws_iam_role.ecs_infrastructure.id
   policy = data.aws_iam_policy_document.ecs_infrastructure.json
+}
+
+# IAM changes take a few seconds to reach every endpoint. When this role's
+# permissions change, the services wait, so ECS's first call to the hook
+# isn't refused with the old policy.
+resource "time_sleep" "infrastructure_permissions" {
+  create_duration = "30s"
+  triggers = {
+    policy = aws_iam_role_policy.ecs_infrastructure.policy
+  }
 }
