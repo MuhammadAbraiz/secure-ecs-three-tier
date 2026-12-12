@@ -116,7 +116,7 @@ docs/             Engineering rules every change follows
 
 ```powershell
 ./scripts/validate-policies.ps1   # IAM Access Analyzer on every live policy
-./scripts/test-guardrails.ps1     # 46 allow/deny tests against the live account
+./scripts/test-guardrails.ps1     # 53 allow/deny tests against the live account
 ./scripts/test-network.ps1        # 22 checks on the deployed VPC
 python scripts/test-edge.py <app-host> <cognito-domain> <client-id>
                                   # 22 checks on the live edge from outside

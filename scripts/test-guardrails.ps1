@@ -102,7 +102,20 @@ Expect "$apply WAF logs to the project log group" 'allowed' (Sim $apply 'wafv2:P
 Expect "$apply WAF logs to another log group" 'explicitDeny' (Sim $apply 'wafv2:PutLoggingConfiguration' $waf (Ctx 'wafv2:LogDestinationResource' 'string' "arn:aws:logs:${Region}:${account}:log-group:aws-waf-logs-other"))
 Expect "$apply attach web ACL to another load balancer" 'implicitDeny' (Sim $apply 'wafv2:AssociateWebACL' "arn:aws:elasticloadbalancing:${Region}:${account}:loadbalancer/app/other/0123456789abcdef" $null)
 
-# 5. The workload boundary: project log streams only, nothing else.
+# 5. Step 5: the JWKS relay. Only the relay role may write the key set, even
+#    an administrator is refused (real request, not the simulator).
+$jwksBucket = "$Project-jwks-$account"
+$tmp = New-TemporaryFile
+[IO.File]::WriteAllText($tmp, '{"keys":[]}')
+aws s3api put-object --bucket $jwksBucket --key jwks.json --body $tmp 2>$null | Out-Null
+Expect 'admin put-object jwks.json (forged key set)' 'denied' ($(if ($LASTEXITCODE -ne 0) { 'denied' } else { 'allowed' }))
+Remove-Item $tmp
+Expect "$apply pass a project role to Lambda" 'allowed' (Sim $apply 'iam:PassRole' "arn:aws:iam::${account}:role/$Project-jwks-relay" (Ctx 'iam:PassedToService' 'string' 'lambda.amazonaws.com'))
+Expect "$apply pass a project role to EC2" 'implicitDeny' (Sim $apply 'iam:PassRole' "arn:aws:iam::${account}:role/$Project-jwks-relay" (Ctx 'iam:PassedToService' 'string' 'ec2.amazonaws.com'))
+Expect "$apply create function not named $Project-*" 'implicitDeny' (Sim $apply 'lambda:CreateFunction' "arn:aws:lambda:${Region}:${account}:function:other" $null)
+Expect "$apply create schedule not named $Project-*" 'implicitDeny' (Sim $apply 'events:PutRule' "arn:aws:events:${Region}:${account}:rule/other" $null)
+
+# 6. The workload boundary: project log streams only, nothing else.
 $bndDoc = aws iam get-policy-version --policy-arn $bnd --version-id (aws iam get-policy --policy-arn $bnd --query Policy.DefaultVersionId --output text) --query PolicyVersion.Document --output json | Out-String | ConvertFrom-Json | ConvertTo-Json -Depth 10 -Compress
 $bndFile = New-TemporaryFile
 [IO.File]::WriteAllText($bndFile, '[' + ($bndDoc | ConvertTo-Json) + ']')  # a JSON list of policy strings
@@ -115,4 +128,6 @@ Expect 'boundary logs:CreateLogStream /taskapp/ stream' 'allowed' (SimBoundary '
 Expect 'boundary logs:PutLogEvents other log group' 'implicitDeny' (SimBoundary 'logs:PutLogEvents' "${lg}:/other/app:log-stream:s")
 Expect 'boundary s3:GetObject' 'implicitDeny' (SimBoundary 's3:GetObject' 'arn:aws:s3:::any-bucket/key')
 Expect 'boundary iam:CreateRole' 'implicitDeny' (SimBoundary 'iam:CreateRole' "arn:aws:iam::${account}:role/x")
+Expect 'boundary s3:GetObject jwks.json' 'allowed' (SimBoundary 's3:GetObject' "arn:aws:s3:::$jwksBucket/jwks.json")
+Expect 'boundary s3:PutObject other key in jwks bucket' 'implicitDeny' (SimBoundary 's3:PutObject' "arn:aws:s3:::$jwksBucket/other.json")
 Remove-Item $bndFile
