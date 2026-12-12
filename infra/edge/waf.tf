@@ -2,6 +2,7 @@
 # only; each costs USD 1 a month (prorated hourly), so the set is the
 # smallest that covers this app: a JSON API on PostgreSQL behind React.
 # Capacity: 25 + 2 + 700 + 200 + 200 = 1,127 WCUs, under the 1,500 included.
+# Rules are written out one by one so a reviewer (and Checkov) sees each.
 
 resource "aws_wafv2_web_acl" "edge" {
   name        = "${var.project}-edge"
@@ -12,28 +13,26 @@ resource "aws_wafv2_web_acl" "edge" {
     allow {}
   }
 
-  dynamic "rule" {
-    for_each = local.managed_rule_groups
-    content {
-      name     = rule.value.name
-      priority = rule.value.priority
+  # Known bad IPs (bots, scanners, malware hosts). Checked first: cheapest.
+  rule {
+    name     = "AWSManagedRulesAmazonIpReputationList"
+    priority = 0
 
-      override_action {
-        none {}
-      }
+    override_action {
+      none {}
+    }
 
-      statement {
-        managed_rule_group_statement {
-          vendor_name = "AWS"
-          name        = rule.value.name
-        }
+    statement {
+      managed_rule_group_statement {
+        vendor_name = "AWS"
+        name        = "AWSManagedRulesAmazonIpReputationList"
       }
+    }
 
-      visibility_config {
-        cloudwatch_metrics_enabled = true
-        metric_name                = "${var.project}-${rule.value.name}"
-        sampled_requests_enabled   = true
-      }
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "${var.project}-ip-reputation"
+      sampled_requests_enabled   = true
     }
   }
 
@@ -57,6 +56,77 @@ resource "aws_wafv2_web_acl" "edge" {
     visibility_config {
       cloudwatch_metrics_enabled = true
       metric_name                = "${var.project}-rate-limit-per-ip"
+      sampled_requests_enabled   = true
+    }
+  }
+
+  # OWASP Top 10 style checks: XSS, path traversal, oversized bodies,
+  # missing or bad user agents.
+  rule {
+    name     = "AWSManagedRulesCommonRuleSet"
+    priority = 2
+
+    override_action {
+      none {}
+    }
+
+    statement {
+      managed_rule_group_statement {
+        vendor_name = "AWS"
+        name        = "AWSManagedRulesCommonRuleSet"
+      }
+    }
+
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "${var.project}-common"
+      sampled_requests_enabled   = true
+    }
+  }
+
+  # Exploit payloads such as Log4j (CVE-2021-44228) and Java deserialization.
+  rule {
+    name     = "AWSManagedRulesKnownBadInputsRuleSet"
+    priority = 3
+
+    override_action {
+      none {}
+    }
+
+    statement {
+      managed_rule_group_statement {
+        vendor_name = "AWS"
+        name        = "AWSManagedRulesKnownBadInputsRuleSet"
+      }
+    }
+
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "${var.project}-known-bad-inputs"
+      sampled_requests_enabled   = true
+    }
+  }
+
+  # SQL injection. The API binds every parameter; this stops attempts at
+  # the edge, before they cost a database round trip.
+  rule {
+    name     = "AWSManagedRulesSQLiRuleSet"
+    priority = 4
+
+    override_action {
+      none {}
+    }
+
+    statement {
+      managed_rule_group_statement {
+        vendor_name = "AWS"
+        name        = "AWSManagedRulesSQLiRuleSet"
+      }
+    }
+
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "${var.project}-sqli"
       sampled_requests_enabled   = true
     }
   }
