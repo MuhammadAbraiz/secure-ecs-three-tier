@@ -1,5 +1,5 @@
 # Every role the pipeline creates (ECS task and execution roles, the flow log
-# role, lifecycle hook functions) must carry this boundary. Whatever inline
+# role, functions) must carry this boundary. Whatever inline
 # policy the apply role writes, these roles can never do more than this.
 # Each milestone adds only what its workloads need, in its own statement.
 data "aws_iam_policy_document" "workload_boundary" {
@@ -61,27 +61,6 @@ data "aws_iam_policy_document" "workload_boundary" {
     resources = [aws_kms_key.main.arn]
   }
 
-  # Step 5: the signature check hook reads the service revision ECS is about
-  # to start. IAM authorizes this call against the service ARN, not the
-  # revision ARN (the first deploy's hook was denied on service/taskapp/web).
-  statement {
-    sid     = "Step5ReadServiceRevisions"
-    actions = ["ecs:DescribeServiceRevisions"]
-    resources = [
-      "arn:${local.partition}:ecs:${var.region}:${local.account_id}:service/${var.project}/*",
-      "arn:${local.partition}:ecs:${var.region}:${local.account_id}:service-revision/${var.project}/*",
-    ]
-  }
-
-  # Before tasks launch, a service revision lists no resolved images, so the
-  # hook reads the pinned digests from the task definition. Read-only, and
-  # it supports no resource or condition (Service Authorization Reference).
-  statement {
-    sid       = "Step5ReadTaskDefinitions"
-    actions   = ["ecs:DescribeTaskDefinition"]
-    resources = ["*"]
-  }
-
   # Step 5: the ECS infrastructure role. The same actions as the AWS managed
   # AmazonECSInfrastructureRolePolicyForLoadBalancers, limited to this
   # project's load balancer, plus invoking the project's hook functions.
@@ -111,10 +90,13 @@ data "aws_iam_policy_document" "workload_boundary" {
     ]
   }
 
+  # ECS may run one hook: the signature check in the bootstrap. Pointing a
+  # service at any other function fails, because nothing in the pipeline can
+  # be allowed to invoke it.
   statement {
-    sid       = "Step5InvokeProjectHooks"
+    sid       = "Step5InvokeSignatureCheck"
     actions   = ["lambda:InvokeFunction"]
-    resources = ["arn:${local.partition}:lambda:${var.region}:${local.account_id}:function:${var.project}-*"]
+    resources = [aws_lambda_function.signature_check.arn]
   }
 
   # Step 6: the API signs in to PostgreSQL with IAM as taskapp_app, and as no
@@ -151,6 +133,29 @@ data "aws_iam_policy_document" "workload_boundary" {
       "ec2:UnassignPrivateIpAddresses",
     ]
     resources = ["*"]
+  }
+
+  # Those network interface permissions are also usable by the function's
+  # own code. Lambda adds lambda:SourceFunctionArn only to calls made from
+  # inside a function; its own calls to manage the interfaces don't carry it.
+  # So this denies the function's code and leaves Lambda's calls alone.
+  statement {
+    sid    = "Step6NotFromFunctionCode"
+    effect = "Deny"
+    actions = [
+      "ec2:CreateNetworkInterface",
+      "ec2:DeleteNetworkInterface",
+      "ec2:DescribeNetworkInterfaces",
+      "ec2:DescribeSubnets",
+      "ec2:AssignPrivateIpAddresses",
+      "ec2:UnassignPrivateIpAddresses",
+    ]
+    resources = ["*"]
+    condition {
+      test     = "Null"
+      variable = "lambda:SourceFunctionArn"
+      values   = ["false"]
+    }
   }
 }
 
