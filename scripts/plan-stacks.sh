@@ -56,8 +56,11 @@ for stack in $STACKS; do
 
   # Exit code 2 means "changes present" with -detailed-exitcode.
   if [ "$mode" = pr ]; then lock="-lock=false"; else lock="-lock-timeout=5m"; fi
+  # PLAN_DESTROY=true (teardown.yml) plans removal of the listed stacks.
+  destroy=()
+  [ "${PLAN_DESTROY:-false}" = true ] && destroy=(-destroy)
   set +e
-  terraform -chdir="$stack" plan -no-color "$lock" -detailed-exitcode \
+  terraform -chdir="$stack" plan -no-color "$lock" "${destroy[@]}" -detailed-exitcode \
     -out=tfplan > "$work/${name}.log" 2>&1
   code=$?
   set -e
