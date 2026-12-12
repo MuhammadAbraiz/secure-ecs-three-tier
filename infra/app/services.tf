@@ -134,14 +134,11 @@ resource "aws_ecs_service" "app" {
 
   health_check_grace_period_seconds = 30
 
-  # When the signature check itself changes (its code or its Terraform),
-  # redeploy, so the running revision is checked again by the new gate.
+  # When the signature check changes (a bootstrap apply), the next deploy
+  # redeploys, so the running revision is checked again by the new gate.
   force_new_deployment = true
   triggers = {
-    signature_check = sha256(join("", [
-      filesha256("${path.module}/hook.tf"),
-      filesha256("${path.module}/functions/signature_check/handler.py"),
-    ]))
+    signature_check = data.aws_lambda_function.signature_check.code_sha256
   }
 
   # Blue/green: ECS starts the new revision in the alternate target group,
@@ -152,7 +149,7 @@ resource "aws_ecs_service" "app" {
     bake_time_in_minutes = 2
 
     lifecycle_hook {
-      hook_target_arn  = aws_lambda_function.signature_check.arn
+      hook_target_arn  = data.aws_lambda_function.signature_check.arn
       role_arn         = aws_iam_role.ecs_infrastructure.arn
       lifecycle_stages = ["PRE_SCALE_UP"]
     }
@@ -177,7 +174,7 @@ resource "aws_ecs_service" "app" {
 
   depends_on = [
     aws_iam_role_policy.ecs_infrastructure,
-    time_sleep.hook_permissions,
+    time_sleep.infrastructure_permissions,
     aws_vpc_endpoint.interface,
     aws_ecs_cluster_capacity_providers.main,
   ]

@@ -68,7 +68,8 @@ data "aws_iam_policy_document" "migrate" {
   # The actions of AWSLambdaVPCAccessExecutionRole, on "*". Lambda checks the
   # role against resource "*" when the function is created and refuses
   # scoped ARNs (the first deploy did). The function's vpc_config decides
-  # the subnets and security group.
+  # the subnets and security group. The boundary denies these actions to the
+  # function's own code (Step6NotFromFunctionCode), so only Lambda can use them.
   statement {
     sid = "LambdaVpcInterfaces"
     actions = [

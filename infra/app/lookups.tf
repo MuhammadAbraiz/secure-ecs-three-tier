@@ -67,9 +67,9 @@ data "aws_cognito_user_pool_client" "all" {
   client_id    = each.value
 }
 
-# The only profile whose signatures the hook accepts.
-data "aws_signer_signing_profile" "images" {
-  name = var.signing_profile_name
+# The signature check lives in the bootstrap, out of this pipeline's reach.
+data "aws_lambda_function" "signature_check" {
+  function_name = "${var.project}-signature-check"
 }
 
 # The database and its security group (infra/data).

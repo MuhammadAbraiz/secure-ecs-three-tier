@@ -13,6 +13,11 @@ terraform {
       source  = "hashicorp/awscc"
       version = "~> 1.112"
     }
+    # Zips the signature check (signature-check.tf).
+    archive = {
+      source  = "hashicorp/archive"
+      version = "~> 2.8"
+    }
   }
 
   # The first apply ran with local state, because this stack creates the
