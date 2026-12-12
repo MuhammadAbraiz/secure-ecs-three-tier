@@ -19,7 +19,8 @@ FROM nginx:1.31.11-alpine@sha256:05bbdd396baa23e1a0d84ea5d8794b5fc2ff3f103957015
 # build on fixable HIGH/CRITICAL findings). The default site is removed; ours
 # is rendered from a template into conf.d at start.
 RUN apk upgrade --no-cache \
- && rm -f /etc/nginx/conf.d/default.conf
+ && rm -f /etc/nginx/conf.d/default.conf \
+ && chown 101:101 /etc/nginx/conf.d /tmp
 # Only render COGNITO_* variables into the nginx templates, nothing else.
 ENV NGINX_ENVSUBST_FILTER=^COGNITO_
 COPY nginx/nginx.conf /etc/nginx/nginx.conf
@@ -27,4 +28,8 @@ COPY nginx/*.template /etc/nginx/templates/
 COPY --from=build /build/dist /usr/share/nginx/html
 # uid 101 is the image's nginx user.
 USER 101
+# The only writable paths with a read-only root filesystem. On Fargate a
+# task volume mounted here starts out owned by root (0755) unless the image
+# declares the path as a VOLUME, owned by the user (ECS bind mount docs).
+VOLUME ["/tmp", "/etc/nginx/conf.d"]
 EXPOSE 8080
