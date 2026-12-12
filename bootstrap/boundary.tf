@@ -32,6 +32,74 @@ data "aws_iam_policy_document" "workload_boundary" {
     actions   = ["s3:GetObject", "s3:PutObject"]
     resources = ["${aws_s3_bucket.jwks.arn}/jwks.json"]
   }
+
+  # Step 5: ECS task execution role pulls the project's images (ECR is
+  # encrypted with the project key) and writes container logs.
+  statement {
+    sid       = "Step5EcrToken"
+    actions   = ["ecr:GetAuthorizationToken"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid = "Step5PullProjectImages"
+    actions = [
+      "ecr:BatchGetImage",
+      "ecr:GetDownloadUrlForLayer",
+      "ecr:BatchCheckLayerAvailability",
+      "ecr:DescribeImageSigningStatus",
+    ]
+    resources = ["arn:${local.partition}:ecr:${var.region}:${local.account_id}:repository/${var.project}/*"]
+  }
+
+  statement {
+    sid       = "Step5DecryptProjectKey"
+    actions   = ["kms:Decrypt"]
+    resources = [aws_kms_key.main.arn]
+  }
+
+  # Step 5: the signature check hook reads the service revision ECS is about
+  # to start.
+  statement {
+    sid       = "Step5ReadServiceRevisions"
+    actions   = ["ecs:DescribeServiceRevisions"]
+    resources = ["arn:${local.partition}:ecs:${var.region}:${local.account_id}:service-revision/${var.project}/*"]
+  }
+
+  # Step 5: the ECS infrastructure role. The same actions as the AWS managed
+  # AmazonECSInfrastructureRolePolicyForLoadBalancers, limited to this
+  # project's load balancer, plus invoking the project's hook functions.
+  statement {
+    sid = "Step5EcsReadLoadBalancers"
+    actions = [
+      "elasticloadbalancing:DescribeListeners",
+      "elasticloadbalancing:DescribeRules",
+      "elasticloadbalancing:DescribeTargetGroups",
+      "elasticloadbalancing:DescribeTargetHealth",
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid = "Step5EcsShiftTraffic"
+    actions = [
+      "elasticloadbalancing:RegisterTargets",
+      "elasticloadbalancing:DeregisterTargets",
+      "elasticloadbalancing:ModifyListener",
+      "elasticloadbalancing:ModifyRule",
+    ]
+    resources = [
+      "arn:${local.partition}:elasticloadbalancing:${var.region}:${local.account_id}:targetgroup/${var.project}-*/*",
+      "arn:${local.partition}:elasticloadbalancing:${var.region}:${local.account_id}:listener/app/${var.project}-*/*/*",
+      "arn:${local.partition}:elasticloadbalancing:${var.region}:${local.account_id}:listener-rule/app/${var.project}-*/*/*/*",
+    ]
+  }
+
+  statement {
+    sid       = "Step5InvokeProjectHooks"
+    actions   = ["lambda:InvokeFunction"]
+    resources = ["arn:${local.partition}:lambda:${var.region}:${local.account_id}:function:${var.project}-*"]
+  }
 }
 
 resource "aws_iam_policy" "workload_boundary" {

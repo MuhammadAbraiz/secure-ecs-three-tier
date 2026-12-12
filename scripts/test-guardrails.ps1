@@ -114,6 +114,14 @@ Expect "$apply pass a project role to Lambda" 'allowed' (Sim $apply 'iam:PassRol
 Expect "$apply pass a project role to EC2" 'implicitDeny' (Sim $apply 'iam:PassRole' "arn:aws:iam::${account}:role/$Project-jwks-relay" (Ctx 'iam:PassedToService' 'string' 'ec2.amazonaws.com'))
 Expect "$apply create function not named $Project-*" 'implicitDeny' (Sim $apply 'lambda:CreateFunction' "arn:aws:lambda:${Region}:${account}:function:other" $null)
 Expect "$apply create schedule not named $Project-*" 'implicitDeny' (Sim $apply 'events:PutRule' "arn:aws:events:${Region}:${account}:rule/other" $null)
+Expect "$apply pass a project role to ECS tasks" 'allowed' (Sim $apply 'iam:PassRole' "arn:aws:iam::${account}:role/$Project-api-task" (Ctx 'iam:PassedToService' 'string' 'ecs-tasks.amazonaws.com'))
+Expect "$apply attach a managed policy to a project role" 'explicitDeny' (Sim $apply 'iam:AttachRolePolicy' "arn:aws:iam::${account}:role/$Project-api-task" (Ctx 'iam:PermissionsBoundary' 'string' $bnd))
+Expect "$apply create service in the project cluster" 'allowed' (Sim $apply 'ecs:CreateService' "arn:aws:ecs:${Region}:${account}:service/$Project/web" $null)
+Expect "$apply create service in another cluster" 'implicitDeny' (Sim $apply 'ecs:CreateService' "arn:aws:ecs:${Region}:${account}:service/other/web" $null)
+$taskDef = "arn:aws:ecs:${Region}:${account}:task-definition/$Project-web:1"
+Expect "$apply task definition tagged Project=other" 'implicitDeny' (Sim $apply 'ecs:RegisterTaskDefinition' $taskDef (Ctx 'aws:RequestTag/Project' 'string' 'other'))
+Expect "$apply task definition, not privileged" 'allowed' (Sim $apply 'ecs:RegisterTaskDefinition' $taskDef @((Ctx 'aws:RequestTag/Project' 'string' $Project), (Ctx 'ecs:privileged' 'string' 'false')))
+Expect "$apply task definition with a privileged container" 'explicitDeny' (Sim $apply 'ecs:RegisterTaskDefinition' $taskDef @((Ctx 'aws:RequestTag/Project' 'string' $Project), (Ctx 'ecs:privileged' 'string' 'true')))
 
 # 6. The workload boundary: project log streams only, nothing else.
 $bndDoc = aws iam get-policy-version --policy-arn $bnd --version-id (aws iam get-policy --policy-arn $bnd --query Policy.DefaultVersionId --output text) --query PolicyVersion.Document --output json | Out-String | ConvertFrom-Json | ConvertTo-Json -Depth 10 -Compress
@@ -130,4 +138,9 @@ Expect 'boundary s3:GetObject' 'implicitDeny' (SimBoundary 's3:GetObject' 'arn:a
 Expect 'boundary iam:CreateRole' 'implicitDeny' (SimBoundary 'iam:CreateRole' "arn:aws:iam::${account}:role/x")
 Expect 'boundary s3:GetObject jwks.json' 'allowed' (SimBoundary 's3:GetObject' "arn:aws:s3:::$jwksBucket/jwks.json")
 Expect 'boundary s3:PutObject other key in jwks bucket' 'implicitDeny' (SimBoundary 's3:PutObject' "arn:aws:s3:::$jwksBucket/other.json")
+Expect 'boundary ecr:BatchGetImage project repo' 'allowed' (SimBoundary 'ecr:BatchGetImage' "arn:aws:ecr:${Region}:${account}:repository/$Project/api")
+Expect 'boundary ecr:BatchGetImage other repo' 'implicitDeny' (SimBoundary 'ecr:BatchGetImage' "arn:aws:ecr:${Region}:${account}:repository/other/app")
+Expect 'boundary elb:ModifyRule another load balancer' 'implicitDeny' (SimBoundary 'elasticloadbalancing:ModifyRule' "arn:aws:elasticloadbalancing:${Region}:${account}:listener-rule/app/other/0123/0456/0789")
+Expect 'boundary lambda:InvokeFunction other function' 'implicitDeny' (SimBoundary 'lambda:InvokeFunction' "arn:aws:lambda:${Region}:${account}:function:other")
+Expect 'boundary kms:Decrypt any other key' 'implicitDeny' (SimBoundary 'kms:Decrypt' "arn:aws:kms:${Region}:${account}:key/1234abcd-12ab-34cd-56ef-1234567890ab")
 Remove-Item $bndFile
