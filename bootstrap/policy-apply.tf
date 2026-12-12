@@ -340,6 +340,38 @@ data "aws_iam_policy_document" "apply" {
     resources = ["*"]
   }
 
+  # ---------- Step 5: JWKS relay function and its hourly schedule ----------
+  statement {
+    sid = "Step5ProjectFunctions"
+    actions = [
+      "lambda:CreateFunction",
+      "lambda:UpdateFunctionCode",
+      "lambda:UpdateFunctionConfiguration",
+      "lambda:DeleteFunction",
+      "lambda:PublishVersion",
+      "lambda:AddPermission",
+      "lambda:RemovePermission",
+      "lambda:TagResource",
+      "lambda:UntagResource",
+    ]
+    resources = ["arn:${local.partition}:lambda:${var.region}:${local.account_id}:function:${var.project}-*"]
+  }
+
+  statement {
+    sid = "Step5ProjectSchedules"
+    actions = [
+      "events:PutRule",
+      "events:DeleteRule",
+      "events:EnableRule",
+      "events:DisableRule",
+      "events:PutTargets",
+      "events:RemoveTargets",
+      "events:TagResource",
+      "events:UntagResource",
+    ]
+    resources = ["arn:${local.partition}:events:${var.region}:${local.account_id}:rule/${var.project}-*"]
+  }
+
   # ---------- IAM: only project roles, only with the boundary ----------
   statement {
     sid       = "CreateBoundedRoles"
@@ -365,7 +397,8 @@ data "aws_iam_policy_document" "apply" {
     resources = [local.role_prefix_arn]
   }
 
-  # Step 1 passes a role only to the flow logs service.
+  # Project roles may be handed only to these services: flow logs (step 1)
+  # and Lambda (step 5).
   statement {
     sid       = "PassRolesToServices"
     actions   = ["iam:PassRole"]
@@ -373,7 +406,7 @@ data "aws_iam_policy_document" "apply" {
     condition {
       test     = "StringEquals"
       variable = "iam:PassedToService"
-      values   = ["vpc-flow-logs.amazonaws.com"]
+      values   = ["vpc-flow-logs.amazonaws.com", "lambda.amazonaws.com"]
     }
   }
 

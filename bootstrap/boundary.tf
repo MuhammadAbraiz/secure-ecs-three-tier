@@ -24,6 +24,14 @@ data "aws_iam_policy_document" "workload_boundary" {
     actions   = ["logs:DescribeLogGroups"]
     resources = ["*"]
   }
+
+  # Step 5: the JWKS relay writes the key set, the API reads it. One object.
+  # The bucket policy separately refuses writes from anyone but the relay.
+  statement {
+    sid       = "Step5JwksObject"
+    actions   = ["s3:GetObject", "s3:PutObject"]
+    resources = ["${aws_s3_bucket.jwks.arn}/jwks.json"]
+  }
 }
 
 resource "aws_iam_policy" "workload_boundary" {
