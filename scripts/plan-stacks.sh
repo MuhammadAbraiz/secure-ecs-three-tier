@@ -21,6 +21,16 @@ case "$mode" in
   *) echo "::error::mode must be pr or main" >&2; exit 2 ;;
 esac
 
+# The domain is kept out of the repo. Mask it in the log and strip it from
+# the summary, in case a resource address or check ever contains it.
+domain=""
+if [ -n "${TF_VAR_hosted_zone_id:-}" ]; then
+  domain=$(aws route53 get-hosted-zone --id "$TF_VAR_hosted_zone_id" \
+    --query 'HostedZone.Name' --output text)
+  domain="${domain%.}"
+  echo "::add-mask::${domain}"
+fi
+
 bash scripts/install-checkov.sh > /dev/null
 checkov="$RUNNER_TEMP/checkov/bin/checkov"
 
@@ -82,6 +92,10 @@ for stack in $STACKS; do
   echo "::endgroup::"
 done
 
+if [ -n "$domain" ]; then
+  # Literal match: escape the dots for sed.
+  sed -i "s/${domain//./\\.}/<domain>/g" summary.md
+fi
 cat summary.md >> "$GITHUB_STEP_SUMMARY"
 
 if [ "$failed_scan" -ne 0 ]; then

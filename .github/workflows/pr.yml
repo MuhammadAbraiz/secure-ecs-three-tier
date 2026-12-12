@@ -20,7 +20,7 @@ env:
   TF_VERSION: 1.17.2
   AWS_REGION: us-east-1
   # Applied in this order. A stack may read resources from the ones before it.
-  STACKS: infra/network
+  STACKS: infra/network infra/identity
   TF_IN_AUTOMATION: "true"
   TF_INPUT: "false"
 
@@ -85,6 +85,7 @@ jobs:
       TF_VAR_aws_account_id: ${{ secrets.AWS_ACCOUNT_ID }}
       TF_VAR_kms_key_arn: ${{ secrets.KMS_KEY_ARN }}
       TF_VAR_workload_boundary_arn: ${{ secrets.WORKLOAD_BOUNDARY_ARN }}
+      TF_VAR_hosted_zone_id: ${{ secrets.HOSTED_ZONE_ID }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
