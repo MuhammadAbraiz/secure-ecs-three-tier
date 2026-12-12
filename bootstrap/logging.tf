@@ -108,8 +108,11 @@ resource "aws_s3_bucket_lifecycle_configuration" "alb_logs" {
 }
 
 data "aws_iam_policy_document" "alb_logs" {
-  # Current delivery principal from the ELB guide. Only this account's
-  # load balancers named taskapp-* may write, and only under the prefix.
+  # Current delivery principal, exactly as the ELB guide gives it. The guide
+  # adds aws:SourceArn and aws:SourceOrgId conditions only for Outposts; with
+  # them here, the delivery test write was refused ("Access Denied for
+  # bucket"). The path still pins it: ELB writes under AWSLogs/<the load
+  # balancer's account>/, so only this account's load balancers land here.
   statement {
     sid       = "AllowElbLogDelivery"
     actions   = ["s3:PutObject"]
@@ -117,16 +120,6 @@ data "aws_iam_policy_document" "alb_logs" {
     principals {
       type        = "Service"
       identifiers = ["logdelivery.elasticloadbalancing.amazonaws.com"]
-    }
-    condition {
-      test     = "StringEquals"
-      variable = "aws:SourceAccount"
-      values   = [local.account_id]
-    }
-    condition {
-      test     = "ArnLike"
-      variable = "aws:SourceArn"
-      values   = ["arn:${local.partition}:elasticloadbalancing:${var.region}:${local.account_id}:loadbalancer/app/${var.project}-*/*"]
     }
   }
 
