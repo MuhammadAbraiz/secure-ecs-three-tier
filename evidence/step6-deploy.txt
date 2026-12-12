@@ -29,3 +29,17 @@ up the load balancer), and both services deployed through the signature check.
 
 web	1	1	COMPLETED
 api	1	1	COMPLETED
+
+# Teardown (app, edge, data)
+
+The first teardown removed the migration function, then its role, then waited
+on the function's security group. Lambda deletes a function's VPC network
+interfaces with the function's role, so with the role gone two interfaces stayed
+attached ("You are not allowed to manage ela-attach attachments" on a manual detach).
+Recovery, as AWS documents it, from the laptop: recreate the role with only the
+network interface actions, a placeholder function on the same subnets and group,
+then remove its VPC configuration. Lambda deleted all four interfaces within
+minutes; the placeholder and the role were then deleted, and the teardown
+finished on its own: app 43, edge 10, data 19 destroyed.
+#35 makes the group depend on the role policy (and wait up to 40 minutes), so
+a destroy keeps the role until Lambda has released the interfaces.
