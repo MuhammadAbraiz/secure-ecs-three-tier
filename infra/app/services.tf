@@ -13,13 +13,17 @@ locals {
     DB_SSLMODE = "verify-full"
   }
 
+  # Written out in full, including the values AWS fills in (empty lists,
+  # hostPort), so the stored definition matches and plans stay clean.
   common_container = {
     essential              = true
+    systemControls         = []
+    volumesFrom            = []
     readonlyRootFilesystem = true
     privileged             = false
     linuxParameters = {
       initProcessEnabled = true
-      capabilities       = { drop = ["ALL"] }
+      capabilities       = { add = [], drop = ["ALL"] }
     }
     stopTimeout = 30
   }
@@ -29,7 +33,7 @@ locals {
       name         = "web"
       image        = "${local.registry}/${var.project}/web@${var.web_image_digest}"
       user         = "101"
-      portMappings = [{ containerPort = 8080, protocol = "tcp" }]
+      portMappings = [{ containerPort = 8080, hostPort = 8080, protocol = "tcp" }]
       environment = [
         { name = "COGNITO_DOMAIN", value = "${data.aws_cognito_user_pool.main.domain}.auth.${var.region}.amazoncognito.com" },
         { name = "COGNITO_CLIENT_ID", value = local.web_client.id },
@@ -52,7 +56,7 @@ locals {
       name         = "api"
       image        = "${local.registry}/${var.project}/api@${var.api_image_digest}"
       user         = "10001:10001"
-      portMappings = [{ containerPort = 8000, protocol = "tcp" }]
+      portMappings = [{ containerPort = 8000, hostPort = 8000, protocol = "tcp" }]
       environment = [for k, v in merge(local.db_env, {
         COGNITO_USER_POOL_ID = local.user_pool_id
         COGNITO_CLIENT_ID    = local.web_client.id
@@ -127,6 +131,16 @@ resource "aws_ecs_service" "app" {
   }
 
   health_check_grace_period_seconds = 30
+
+  # When the signature check itself changes (its code or its Terraform),
+  # redeploy, so the running revision is checked again by the new gate.
+  force_new_deployment = true
+  triggers = {
+    signature_check = sha256(join("", [
+      filesha256("${path.module}/hook.tf"),
+      filesha256("${path.module}/functions/signature_check/handler.py"),
+    ]))
+  }
 
   # Blue/green: ECS starts the new revision in the alternate target group,
   # checks it, then moves the listener rule. Before any task starts, the

@@ -41,9 +41,13 @@ resource "aws_iam_role" "signature_check" {
 
 data "aws_iam_policy_document" "signature_check" {
   statement {
-    sid       = "ReadServiceRevisions"
-    actions   = ["ecs:DescribeServiceRevisions"]
-    resources = ["arn:aws:ecs:${var.region}:${local.account_id}:service-revision/${var.project}/*"]
+    sid     = "ReadServiceRevisions"
+    actions = ["ecs:DescribeServiceRevisions"]
+    # Authorized against the service ARN, not the revision ARN.
+    resources = [
+      "arn:aws:ecs:${var.region}:${local.account_id}:service/${var.project}/*",
+      "arn:aws:ecs:${var.region}:${local.account_id}:service-revision/${var.project}/*",
+    ]
   }
   statement {
     sid       = "ReadSigningStatus"

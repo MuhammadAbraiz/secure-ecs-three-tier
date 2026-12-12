@@ -59,11 +59,15 @@ data "aws_iam_policy_document" "workload_boundary" {
   }
 
   # Step 5: the signature check hook reads the service revision ECS is about
-  # to start.
+  # to start. IAM authorizes this call against the service ARN, not the
+  # revision ARN (the first deploy's hook was denied on service/taskapp/web).
   statement {
-    sid       = "Step5ReadServiceRevisions"
-    actions   = ["ecs:DescribeServiceRevisions"]
-    resources = ["arn:${local.partition}:ecs:${var.region}:${local.account_id}:service-revision/${var.project}/*"]
+    sid     = "Step5ReadServiceRevisions"
+    actions = ["ecs:DescribeServiceRevisions"]
+    resources = [
+      "arn:${local.partition}:ecs:${var.region}:${local.account_id}:service/${var.project}/*",
+      "arn:${local.partition}:ecs:${var.region}:${local.account_id}:service-revision/${var.project}/*",
+    ]
   }
 
   # Step 5: the ECS infrastructure role. The same actions as the AWS managed
