@@ -133,6 +133,211 @@ data "aws_iam_policy_document" "apply" {
     ]
   }
 
+  # ---------- Step 4: certificate, sign-in, load balancer, WAF ----------
+  # ACM certificate IDs are random, so the Project tag scopes them.
+  statement {
+    sid       = "Step4RequestTaggedCertificates"
+    actions   = ["acm:RequestCertificate", "acm:AddTagsToCertificate"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestTag/Project"
+      values   = [var.project]
+    }
+  }
+
+  statement {
+    sid = "Step4ManageProjectCertificates"
+    actions = [
+      "acm:DeleteCertificate",
+      "acm:UpdateCertificateOptions",
+      "acm:AddTagsToCertificate",
+      "acm:RemoveTagsFromCertificate",
+    ]
+    resources = ["arn:${local.partition}:acm:${var.region}:${local.account_id}:certificate/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/Project"
+      values   = [var.project]
+    }
+  }
+
+  # Only the app's own name and its ACM validation records, in this zone.
+  # The apex, CAA and NS records stay out of the pipeline's reach.
+  statement {
+    sid       = "Step4AppDnsRecords"
+    actions   = ["route53:ChangeResourceRecordSets"]
+    resources = [aws_route53_zone.public.arn]
+    condition {
+      test     = "ForAllValues:StringLike"
+      variable = "route53:ChangeResourceRecordSetsNormalizedRecordNames"
+      values   = ["app.${var.domain_name}", "_*.app.${var.domain_name}"]
+    }
+    condition {
+      test     = "ForAllValues:StringEquals"
+      variable = "route53:ChangeResourceRecordSetsRecordTypes"
+      values   = ["A", "AAAA", "CNAME"]
+    }
+  }
+
+  statement {
+    sid       = "Step4DnsChangeStatus"
+    actions   = ["route53:GetChange"]
+    resources = ["arn:${local.partition}:route53:::change/*"]
+  }
+
+  # User pool IDs are random, so the Project tag scopes them.
+  statement {
+    sid       = "Step4CreateTaggedUserPools"
+    actions   = ["cognito-idp:CreateUserPool"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestTag/Project"
+      values   = [var.project]
+    }
+  }
+
+  statement {
+    sid = "Step4ManageProjectUserPools"
+    actions = [
+      "cognito-idp:UpdateUserPool",
+      "cognito-idp:SetUserPoolMfaConfig",
+      "cognito-idp:CreateUserPoolClient",
+      "cognito-idp:UpdateUserPoolClient",
+      "cognito-idp:DeleteUserPoolClient",
+      "cognito-idp:CreateUserPoolDomain",
+      "cognito-idp:UpdateUserPoolDomain",
+      "cognito-idp:DeleteUserPoolDomain",
+      "cognito-idp:CreateManagedLoginBranding",
+      "cognito-idp:UpdateManagedLoginBranding",
+      "cognito-idp:DeleteManagedLoginBranding",
+      "cognito-idp:TagResource",
+      "cognito-idp:UntagResource",
+    ]
+    resources = ["arn:${local.partition}:cognito-idp:${var.region}:${local.account_id}:userpool/*"]
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/Project"
+      values   = [var.project]
+    }
+  }
+
+  # The user directory outlives every teardown. Deleting it is a laptop job.
+  statement {
+    sid       = "Step4NeverDeleteUserPools"
+    effect    = "Deny"
+    actions   = ["cognito-idp:DeleteUserPool"]
+    resources = ["*"]
+  }
+
+  # Load balancer, listener, rule and target group ARNs all carry the name,
+  # so the taskapp- prefix scopes every one of them.
+  statement {
+    sid = "Step4ProjectLoadBalancers"
+    actions = [
+      "elasticloadbalancing:CreateLoadBalancer",
+      "elasticloadbalancing:CreateListener",
+      "elasticloadbalancing:CreateRule",
+      "elasticloadbalancing:CreateTargetGroup",
+      "elasticloadbalancing:AddTags",
+      "elasticloadbalancing:RemoveTags",
+      "elasticloadbalancing:DeleteLoadBalancer",
+      "elasticloadbalancing:DeleteListener",
+      "elasticloadbalancing:DeleteRule",
+      "elasticloadbalancing:DeleteTargetGroup",
+      "elasticloadbalancing:ModifyLoadBalancerAttributes",
+      "elasticloadbalancing:ModifyListener",
+      "elasticloadbalancing:ModifyListenerAttributes",
+      "elasticloadbalancing:ModifyRule",
+      "elasticloadbalancing:ModifyTargetGroup",
+      "elasticloadbalancing:ModifyTargetGroupAttributes",
+      "elasticloadbalancing:SetSecurityGroups",
+      "elasticloadbalancing:SetSubnets",
+      "elasticloadbalancing:AddListenerCertificates",
+      "elasticloadbalancing:RemoveListenerCertificates",
+    ]
+    resources = [
+      "arn:${local.partition}:elasticloadbalancing:${var.region}:${local.account_id}:loadbalancer/app/${var.project}-*/*",
+      "arn:${local.partition}:elasticloadbalancing:${var.region}:${local.account_id}:listener/app/${var.project}-*/*/*",
+      "arn:${local.partition}:elasticloadbalancing:${var.region}:${local.account_id}:listener-rule/app/${var.project}-*/*/*/*",
+      "arn:${local.partition}:elasticloadbalancing:${var.region}:${local.account_id}:targetgroup/${var.project}-*/*",
+    ]
+  }
+
+  # HTTPS listeners get the recommended TLS 1.3/1.2 post-quantum policy or
+  # nothing, whatever the Terraform code says. HTTP listeners carry no
+  # policy, so the Null check leaves them alone (they only redirect).
+  statement {
+    sid       = "Step4OnlyStrongTls"
+    effect    = "Deny"
+    actions   = ["elasticloadbalancing:CreateListener", "elasticloadbalancing:ModifyListener"]
+    resources = ["*"]
+    condition {
+      test     = "StringNotEquals"
+      variable = "elasticloadbalancing:SecurityPolicy"
+      values   = ["ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09"]
+    }
+    condition {
+      test     = "Null"
+      variable = "elasticloadbalancing:SecurityPolicy"
+      values   = ["false"]
+    }
+  }
+
+  # Regional web ACLs named taskapp-*, the AWS managed rule groups they use,
+  # and association with the project's load balancers only.
+  statement {
+    sid = "Step4ProjectWebAcls"
+    actions = [
+      "wafv2:CreateWebACL",
+      "wafv2:UpdateWebACL",
+      "wafv2:DeleteWebACL",
+      "wafv2:TagResource",
+      "wafv2:UntagResource",
+      "wafv2:AssociateWebACL",
+      "wafv2:DisassociateWebACL",
+      "wafv2:PutLoggingConfiguration",
+      "wafv2:DeleteLoggingConfiguration",
+    ]
+    resources = [
+      "arn:${local.partition}:wafv2:${var.region}:${local.account_id}:regional/webacl/${var.project}-*/*",
+      "arn:${local.partition}:wafv2:${var.region}:${local.account_id}:regional/managedruleset/*/*",
+      "arn:${local.partition}:elasticloadbalancing:${var.region}:${local.account_id}:loadbalancer/app/${var.project}-*/*",
+    ]
+  }
+
+  # WAF logs may only go to the log group bootstrap made for them.
+  statement {
+    sid       = "Step4WafLogsOnlyToProjectGroup"
+    effect    = "Deny"
+    actions   = ["wafv2:PutLoggingConfiguration"]
+    resources = ["*"]
+    condition {
+      test     = "StringNotEquals"
+      variable = "wafv2:LogDestinationResource"
+      values   = [aws_cloudwatch_log_group.waf.arn]
+    }
+  }
+
+  # Dependent actions that AssociateWebACL and WAF log delivery call. None of
+  # them supports resource-level permissions; the scoped wafv2 actions above
+  # decide what they can touch.
+  statement {
+    sid = "Step4WafDependencies"
+    actions = [
+      "elasticloadbalancing:SetWebAcl",
+      "elasticloadbalancing:CreateWebACLAssociation",
+      "elasticloadbalancing:DeleteWebACLAssociation",
+      "logs:CreateLogDelivery",
+      "logs:DeleteLogDelivery",
+      "logs:GetLogDelivery",
+      "logs:UpdateLogDelivery",
+      "logs:ListLogDeliveries",
+    ]
+    resources = ["*"]
+  }
+
   # ---------- IAM: only project roles, only with the boundary ----------
   statement {
     sid       = "CreateBoundedRoles"

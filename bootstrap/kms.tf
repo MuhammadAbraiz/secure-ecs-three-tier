@@ -61,6 +61,7 @@ data "aws_iam_policy_document" "kms" {
       values = [
         "arn:${local.partition}:logs:${var.region}:${local.account_id}:log-group:${local.log_prefix}*",
         "arn:${local.partition}:logs:${var.region}:${local.account_id}:log-group:/aws/route53/${var.project}-*",
+        "arn:${local.partition}:logs:${var.region}:${local.account_id}:log-group:aws-waf-logs-${var.project}",
       ]
     }
   }
