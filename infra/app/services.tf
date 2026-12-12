@@ -175,6 +175,7 @@ resource "aws_ecs_service" "app" {
 
   depends_on = [
     aws_iam_role_policy.ecs_infrastructure,
+    time_sleep.hook_permissions,
     aws_vpc_endpoint.interface,
     aws_ecs_cluster_capacity_providers.main,
   ]
