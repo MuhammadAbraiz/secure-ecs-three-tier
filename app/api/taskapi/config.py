@@ -26,6 +26,11 @@ class Settings:
     db_password: str | None
     db_sslmode: str
     db_sslrootcert: str | None
+    # In AWS the signing keys come from S3 (see jwks_s3.py). Unset locally,
+    # where the API fetches them from Cognito directly.
+    jwks_bucket: str | None = None
+    jwks_object_key: str = "jwks.json"
+    jwks_bucket_owner: str | None = None
 
     @property
     def issuer(self) -> str:
@@ -34,6 +39,7 @@ class Settings:
 
 def load() -> Settings:
     db_auth = os.environ.get("DB_AUTH", "iam")
+    jwks_bucket = os.environ.get("JWKS_BUCKET") or None
     if db_auth not in ("iam", "password"):
         raise RuntimeError("DB_AUTH must be 'iam' or 'password'")
     return Settings(
@@ -49,4 +55,7 @@ def load() -> Settings:
         # IAM auth only works over TLS, and verify-full also checks the host name.
         db_sslmode=os.environ.get("DB_SSLMODE", "verify-full"),
         db_sslrootcert=os.environ.get("DB_SSLROOTCERT", "/app/certs/rds-global-bundle.pem"),
+        jwks_bucket=jwks_bucket,
+        jwks_object_key=os.environ.get("JWKS_OBJECT_KEY", "jwks.json"),
+        jwks_bucket_owner=_required("JWKS_BUCKET_OWNER") if jwks_bucket else None,
     )
