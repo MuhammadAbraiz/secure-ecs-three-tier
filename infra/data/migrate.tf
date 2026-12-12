@@ -110,6 +110,7 @@ resource "aws_lambda_function" "migrate" {
   #checkov:skip=CKV_AWS_115:New accounts have too little concurrency to reserve any; it runs once per deploy that changes the SQL.
   #checkov:skip=CKV_AWS_272:The code is one reviewed file in this repo, deployed only by the approval-gated pipeline. Lambda code signing needs a separate signing bucket and job; deferred.
   #checkov:skip=CKV_AWS_50:A handful of SQL statements per deploy; X-Ray traces would add cost and permissions for nothing to look at.
+  #checkov:skip=CKV_AWS_173:The environment holds no secrets: the secret's ARN (not its value), a host name, a port and a database name. A customer key here would need a Lambda key grant for nothing to protect.
   function_name    = local.migrate_name
   description      = "Applies database migrations and checks roles and row-level security"
   role             = aws_iam_role.migrate.arn
@@ -126,8 +127,6 @@ resource "aws_lambda_function" "migrate" {
     security_group_ids = [aws_security_group.migrate.id]
   }
 
-  # No secrets here: the secret's ARN, not its value.
-  kms_key_arn = var.kms_key_arn
   environment {
     variables = {
       MASTER_SECRET_ARN = aws_db_instance.main.master_user_secret[0].secret_arn
