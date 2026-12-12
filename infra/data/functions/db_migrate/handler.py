@@ -95,7 +95,7 @@ def _one(con, sql: str, **params):
     return con.run(sql, **params)[0][0]
 
 
-def verify(con, require_tls: bool = True) -> dict:
+def verify(con, require_tls: bool = True, plaintext_probe=None) -> dict:
     """Checks the database is set up the way the API and its tests assume.
     Raises if any check fails; returns the checks and a few facts."""
     role = {
@@ -160,18 +160,43 @@ def verify(con, require_tls: bool = True) -> dict:
     if require_tls:
         tls = con.run("SELECT ssl, version FROM pg_stat_ssl WHERE pid = pg_backend_pid()")
         checks["this session uses TLS 1.2 or later"] = bool(tls) and tls[0][0] and tls[0][1] in ("TLSv1.2", "TLSv1.3")
-        # rds.force_ssl is an RDS setting that pg_settings doesn't list;
-        # current_setting reads it (missing_ok, so a non-RDS server fails
-        # the check instead of raising).
-        checks["the server refuses connections without TLS"] = _one(
-            con, "SELECT current_setting('rds.force_ssl', true)"
-        ) in ("1", "on")
+        # Proven by trying, not by reading a setting: rds.force_ssl isn't
+        # visible to the master user (pg_settings has no row for it).
+        refused = plaintext_probe() if plaintext_probe else False
+        checks["the server refuses connections without TLS"] = refused
         facts["tls_version"] = tls[0][1] if tls else None
 
     failed = [name for name, ok in checks.items() if not ok]
     if failed:
-        raise RuntimeError("database checks failed: " + "; ".join(failed))
+        # The facts hold no secrets and say what was seen.
+        raise RuntimeError("database checks failed: " + "; ".join(failed) + " | seen: " + json.dumps(facts))
     return {"checks": {name: "pass" for name in checks}, **facts}
+
+
+def plaintext_refused(host: str, port: int, database: str) -> bool:
+    """True if the server refuses a connection without TLS for that reason.
+
+    Signs in as a user that doesn't exist, with no password, so nothing
+    secret is ever sent in the clear. With rds.force_ssl the server's
+    pg_hba rules reject the connection before authentication, saying "no
+    encryption". Any other answer (the role doesn't exist, a password
+    request, a connection) means TLS isn't being enforced.
+    """
+    import pg8000.native
+
+    try:
+        pg8000.native.Connection(
+            user="taskapp_tls_probe", host=host, port=port, database=database,
+            ssl_context=False, timeout=10, application_name="taskapp-tls-probe",
+        ).close()
+    except pg8000.native.DatabaseError as error:
+        detail = error.args[0] if error.args and isinstance(error.args[0], dict) else {}
+        return detail.get("C") == "28000" and "no encryption" in detail.get("M", "")
+    except Exception:  # noqa: BLE001
+        # Anything else got past the TLS rule: a password request (pg8000
+        # fails on it without one), a timeout, a dropped connection.
+        return False
+    return False
 
 
 def _tls_context() -> ssl.SSLContext:
@@ -201,7 +226,13 @@ def handler(event, context):  # noqa: ARG001
     del credentials, secret
     try:
         applied = migrate(con, SQL_DIR)
-        report = verify(con, require_tls=True)
+        report = verify(
+            con,
+            require_tls=True,
+            plaintext_probe=lambda: plaintext_refused(
+                os.environ["DB_HOST"], int(os.environ["DB_PORT"]), os.environ["DB_NAME"]
+            ),
+        )
     finally:
         con.close()
     report["applied_this_run"] = applied
