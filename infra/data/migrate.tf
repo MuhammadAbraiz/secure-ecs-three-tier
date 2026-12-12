@@ -45,6 +45,8 @@ resource "aws_iam_role" "migrate" {
 }
 
 data "aws_iam_policy_document" "migrate" {
+  #checkov:skip=CKV_AWS_111:Only LambdaVpcInterfaces is unscoped: Lambda checks those network interface actions against "*" (see that statement).
+  #checkov:skip=CKV_AWS_356:Same statement and reason as CKV_AWS_111.
   statement {
     sid       = "ReadMasterSecret"
     actions   = ["secretsmanager:GetSecretValue"]
@@ -63,32 +65,20 @@ data "aws_iam_policy_document" "migrate" {
     }
   }
 
-  # Network interfaces in the private subnets, with this function's
-  # security group only.
+  # The actions of AWSLambdaVPCAccessExecutionRole, on "*". Lambda checks the
+  # role against resource "*" when the function is created and refuses
+  # scoped ARNs (the first deploy did). The function's vpc_config decides
+  # the subnets and security group.
   statement {
-    sid     = "CreateInterfacesInPrivateSubnets"
-    actions = ["ec2:CreateNetworkInterface"]
-    resources = concat(
-      ["arn:aws:ec2:${var.region}:${local.account_id}:network-interface/*"],
-      [for id in data.aws_subnets.private.ids : "arn:aws:ec2:${var.region}:${local.account_id}:subnet/${id}"],
-      ["arn:aws:ec2:${var.region}:${local.account_id}:security-group/${aws_security_group.migrate.id}"],
-    )
-  }
-
-  statement {
-    sid = "ManageOwnInterfaces"
+    sid = "LambdaVpcInterfaces"
     actions = [
+      "ec2:CreateNetworkInterface",
       "ec2:DeleteNetworkInterface",
+      "ec2:DescribeNetworkInterfaces",
+      "ec2:DescribeSubnets",
       "ec2:AssignPrivateIpAddresses",
       "ec2:UnassignPrivateIpAddresses",
     ]
-    resources = ["arn:aws:ec2:${var.region}:${local.account_id}:network-interface/*"]
-  }
-
-  # Describe calls support no resource-level permissions.
-  statement {
-    sid       = "DescribeNetwork"
-    actions   = ["ec2:DescribeNetworkInterfaces", "ec2:DescribeSubnets"]
     resources = ["*"]
   }
 
@@ -100,6 +90,8 @@ data "aws_iam_policy_document" "migrate" {
 }
 
 resource "aws_iam_role_policy" "migrate" {
+  #checkov:skip=CKV_AWS_290:Only LambdaVpcInterfaces is unscoped: Lambda checks those network interface actions against "*" (see that statement).
+  #checkov:skip=CKV_AWS_355:Same statement and reason as CKV_AWS_290.
   name   = "migrate"
   role   = aws_iam_role.migrate.id
   policy = data.aws_iam_policy_document.migrate.json

@@ -3,6 +3,9 @@
 # policy the apply role writes, these roles can never do more than this.
 # Each milestone adds only what its workloads need, in its own statement.
 data "aws_iam_policy_document" "workload_boundary" {
+  #checkov:skip=CKV_AWS_111:Only Step6LambdaVpcInterfaces is unscoped: Lambda checks those network interface actions against "*" (see that statement).
+  #checkov:skip=CKV_AWS_356:Same statement and reason as CKV_AWS_111.
+
   # Step 1: VPC flow logs write to project log groups.
   statement {
     sid = "Step1WriteProjectLogs"
@@ -131,33 +134,22 @@ data "aws_iam_policy_document" "workload_boundary" {
     resources = ["arn:${local.partition}:secretsmanager:${var.region}:${local.account_id}:secret:rds!db-*"]
   }
 
-  # Step 6: a function attached to the VPC manages its own network
-  # interfaces (the actions of AWSLambdaVPCAccessExecutionRole), in this
-  # account and region. The function's role names the subnets and group.
+  # Step 6: a function attached to the VPC needs the actions of the AWS
+  # managed AWSLambdaVPCAccessExecutionRole, on "*". Lambda checks the role
+  # against resource "*" when the function is created, so scoped ARNs fail
+  # that check (the first deploy did: evidence/step6-deploy.txt). Which
+  # subnets and security groups the function uses is decided by its
+  # configuration, which only the approval-gated pipeline can change.
   statement {
-    sid     = "Step6LambdaCreateInterfaces"
-    actions = ["ec2:CreateNetworkInterface"]
-    resources = [
-      "arn:${local.partition}:ec2:${var.region}:${local.account_id}:network-interface/*",
-      "arn:${local.partition}:ec2:${var.region}:${local.account_id}:subnet/*",
-      "arn:${local.partition}:ec2:${var.region}:${local.account_id}:security-group/*",
-    ]
-  }
-
-  statement {
-    sid = "Step6LambdaManageInterfaces"
+    sid = "Step6LambdaVpcInterfaces"
     actions = [
+      "ec2:CreateNetworkInterface",
       "ec2:DeleteNetworkInterface",
+      "ec2:DescribeNetworkInterfaces",
+      "ec2:DescribeSubnets",
       "ec2:AssignPrivateIpAddresses",
       "ec2:UnassignPrivateIpAddresses",
     ]
-    resources = ["arn:${local.partition}:ec2:${var.region}:${local.account_id}:network-interface/*"]
-  }
-
-  # Describe calls support no resource-level permissions.
-  statement {
-    sid       = "Step6LambdaDescribeNetwork"
-    actions   = ["ec2:DescribeNetworkInterfaces", "ec2:DescribeSubnets"]
     resources = ["*"]
   }
 }

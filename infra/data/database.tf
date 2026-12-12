@@ -18,15 +18,20 @@ resource "aws_db_parameter_group" "postgres" {
   family      = "postgres17"
   description = "TLS only; logs sign-ins, schema changes and slow queries"
 
-  # Already the default from PostgreSQL 15 on RDS. Set so it can't drift.
+  # These two already equal the RDS defaults for PostgreSQL 17; set so a
+  # default change can't loosen them. RDS records a default-valued parameter
+  # as pending-reboot, so that's stated here too, or every plan shows a change.
+  # The value is already in force: nothing waits for a reboot.
   parameter {
-    name  = "rds.force_ssl"
-    value = "1"
+    name         = "rds.force_ssl"
+    value        = "1"
+    apply_method = "pending-reboot"
   }
 
   parameter {
-    name  = "ssl_min_protocol_version"
-    value = "TLSv1.2"
+    name         = "ssl_min_protocol_version"
+    value        = "TLSv1.2"
+    apply_method = "pending-reboot"
   }
 
   parameter {
