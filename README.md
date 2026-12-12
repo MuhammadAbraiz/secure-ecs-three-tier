@@ -22,19 +22,21 @@ command and screenshot, so you can follow along in your own AWS account.
 | 4 | ALB with HTTPS, WAF, Cognito sign-in | Done |
 | 5 | ECS services, blue/green deploys, signature check before start | Done |
 | 6 | RDS PostgreSQL with IAM auth and row-level security | Done |
+|   | Hardening after a review: real signature verification, hook out of the pipeline's reach, more guard rails | Done |
 | 7 | Logs, alarms, CloudTrail, GuardDuty, DNSSEC, and the attack articles | Next |
 
 ## Layout
 
 ```
-bootstrap/        Applied once from a laptop: state bucket, KMS key, GitHub OIDC
-                  roles, permissions boundary, ECR repositories, image signing,
-                  Route 53 hosted zone, budget
+bootstrap/        Applied from a laptop, never by the pipeline: state bucket, KMS
+                  key, GitHub OIDC roles, permissions boundary, guard policy, ECR
+                  repositories and their policy, image signing, the signature
+                  check hook, Route 53 hosted zone, budget
 infra/network/    VPC, subnets, routes, NACLs, S3 gateway endpoint, flow logs
 infra/identity/   App certificate and Cognito user pool (stays up, free)
 infra/data/       PostgreSQL on RDS, the migration function (torn down when idle)
 infra/edge/       Load balancer, WAF, app DNS record (torn down when idle)
-infra/app/        ECS cluster, services, endpoints, signature check (torn down when idle)
+infra/app/        ECS cluster, services, endpoints (torn down when idle)
 app/api/          FastAPI service: Cognito token checks, row-level security
 app/web/          React app on unprivileged nginx, sign-in with PKCE
 .github/          PR, deploy, teardown and image workflows, Dependabot
@@ -116,12 +118,18 @@ docs/             Engineering rules every change follows
   from the plan summary.
 ## Security decisions in step 5
 
-- **Nothing unsigned starts.** Before ECS launches any task, a Lambda hook
-  checks every image: from this account's `taskapp/` repositories, pinned by
-  digest, with a COMPLETE signature from the project's Signer profile. Any
-  other answer, or any error in the check, stops the deployment and ECS rolls
-  back. The first two deploys proved it: the check couldn't run and nothing
-  started (`evidence/step5-deploy.txt`).
+- **Nothing unsigned deploys.** Before ECS scales up a new revision, a Lambda
+  hook checks every image: from this account's `taskapp/` repositories, pinned
+  by digest, and with a Notation signature that verifies there and then. It
+  checks the ES384 signature, the chain to the AWS Signer root pinned in the
+  package, validity at signing time, expiry, the digest, the project's
+  profile, and Signer's revocation status. Any other answer, or any error in
+  the check, stops the deployment and ECS rolls back.
+- **The deployer can't change that check.** The hook lives in the bootstrap;
+  the apply role is denied every write to its function, role and log group,
+  and the boundary lets ECS invoke no other function as a hook. Only the
+  images role can push to ECR (repository policy), so a signature means
+  "pushed by the images job on main".
 - **What runs is chosen in a reviewed file.** `infra/app/release.auto.tfvars`
   pins both images by digest; changing it is a PR.
 - **No internet from the app subnets.** Tasks reach ECR and CloudWatch Logs
@@ -163,11 +171,27 @@ docs/             Engineering rules every change follows
   merge from rebuilding them. To bring them back, run `deploy` with only
   `infra/app` paused (the edge comes up), then with nothing paused.
 
+## Hardening after a review
+
+A strict review of the write-ups found six real gaps; each is fixed and
+tested (`evidence/hardening.txt`):
+
+- The signature check verifies the signature itself instead of trusting
+  ECR's `COMPLETE` status, and it moved out of the pipeline's reach (step 5).
+- An ECR repository policy lets only the images role push or delete,
+  administrators included.
+- The boundary denies the Lambda VPC network interface actions to function
+  code (`lambda:SourceFunctionArn` present); Lambda itself can still attach.
+- The apply role can't add or replace routes on, or move subnets off, the
+  private and isolated route tables.
+- The API drops its cached Cognito signing keys two hours after the last
+  successful load.
+
 ## Checks
 
 ```powershell
 ./scripts/validate-policies.ps1   # IAM Access Analyzer on every live policy
-./scripts/test-guardrails.ps1     # 77 allow/deny tests against the live account
+./scripts/test-guardrails.ps1     # 94 allow/deny tests against the live account
 ./scripts/test-network.ps1        # 25 checks on the deployed VPC
 python scripts/test-edge.py <app-host> <cognito-domain> <client-id>
                                   # 28 checks on the live edge and app from outside
@@ -175,8 +199,8 @@ python scripts/test-edge.py <app-host> <cognito-domain> <client-id>
 
 Every pull request also runs `terraform fmt` and `validate`, Checkov on the
 code and on the plan, the API and migration tests against PostgreSQL 17, and
-the image build, scan and smoke test. All of them must pass before `main`
-accepts it.
+the image build, scan and smoke test, and the signature check's 45 tests.
+All of them must pass before `main` accepts it.
 
 Latest results are in [`evidence/`](evidence/).
 
@@ -186,7 +210,10 @@ You need an AWS account, Terraform 1.17, the AWS CLI, and the GitHub OIDC
 provider already in the account.
 
 1. Copy `bootstrap/terraform.tfvars.example` to `terraform.tfvars` and fill it in.
-2. `terraform -chdir=bootstrap init && terraform -chdir=bootstrap apply`
+2. `python scripts/build-signature-check.py`, then
+   `terraform -chdir=bootstrap init && terraform -chdir=bootstrap apply`.
+   Apply the bootstrap once more after `infra/network` exists, so the guard
+   policy picks up its route tables.
 3. Move the state into the bucket: copy `bootstrap/bootstrap.hcl.example` to
    `bootstrap.hcl`, fill it from `terraform output`, then
    `terraform -chdir=bootstrap init -backend-config=bootstrap.hcl -migrate-state`.
