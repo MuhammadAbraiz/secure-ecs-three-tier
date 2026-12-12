@@ -41,6 +41,7 @@ locals {
 }
 
 resource "aws_lb_target_group" "app" {
+  #checkov:skip=CKV_AWS_378:Load balancer to task traffic stays in the private subnets, and the task security groups accept it only from the load balancer. ALBs don't validate target certificates, so TLS here would add certificate handling to every container without stopping an attacker who is already inside the VPC.
   for_each             = local.target_groups
   name                 = "${var.project}-${each.key}"
   vpc_id               = data.aws_vpc.main.id

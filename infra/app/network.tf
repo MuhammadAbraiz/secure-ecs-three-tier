@@ -12,6 +12,7 @@ resource "aws_security_group" "endpoints" {
 }
 
 resource "aws_security_group" "web" {
+  #checkov:skip=CKV2_AWS_5:Attached to the web ECS service (services.tf). The plan scan can't see attachments made through an ECS service's network configuration; the code scan does.
   name        = "${var.project}-web"
   description = "Web tasks: 8080 from the load balancer only"
   vpc_id      = data.aws_vpc.main.id
@@ -19,6 +20,7 @@ resource "aws_security_group" "web" {
 }
 
 resource "aws_security_group" "api" {
+  #checkov:skip=CKV2_AWS_5:Attached to the api ECS service (services.tf). The plan scan can't see attachments made through an ECS service's network configuration; the code scan does.
   name        = "${var.project}-api"
   description = "API tasks: 8000 from the load balancer only"
   vpc_id      = data.aws_vpc.main.id
@@ -86,20 +88,30 @@ resource "aws_vpc_security_group_ingress_rule" "endpoints_from_tasks" {
 }
 
 # ---------- Interface endpoints ----------
+# Each endpoint allows only the calls the tasks make, only by principals in
+# this account, only on resources in this account. A stolen credential from
+# elsewhere, or a copy to someone else's registry or log group, is refused
+# at the endpoint.
 locals {
+  ecr_pull_actions = [
+    "ecr:GetAuthorizationToken",
+    "ecr:BatchGetImage",
+    "ecr:GetDownloadUrlForLayer",
+    "ecr:BatchCheckLayerAvailability",
+  ]
+
   interface_endpoints = {
-    "ecr.api" = "Image manifests and auth tokens"
-    "ecr.dkr" = "Docker registry API"
-    "logs"    = "Container logs"
+    "ecr.api" = { purpose = "Image manifests and auth tokens", actions = local.ecr_pull_actions }
+    "ecr.dkr" = { purpose = "Docker registry API", actions = local.ecr_pull_actions }
+    "logs"    = { purpose = "Container logs", actions = ["logs:CreateLogStream", "logs:PutLogEvents"] }
   }
 }
 
-# Only principals from this account can use the endpoints, and only on
-# resources in this account: a stolen credential from elsewhere, or a copy
-# to someone else's log group or registry, is refused at the endpoint.
 data "aws_iam_policy_document" "endpoint" {
+  for_each = local.interface_endpoints
+
   statement {
-    actions   = ["*"]
+    actions   = each.value.actions
     resources = ["*"]
     principals {
       type        = "*"
@@ -128,6 +140,6 @@ resource "aws_vpc_endpoint" "interface" {
   subnet_ids          = data.aws_subnets.private.ids
   security_group_ids  = [aws_security_group.endpoints.id]
   private_dns_enabled = true
-  policy              = data.aws_iam_policy_document.endpoint.json
-  tags                = { Name = "${var.project}-${each.key}", Purpose = each.value }
+  policy              = data.aws_iam_policy_document.endpoint[each.key].json
+  tags                = { Name = "${var.project}-${each.key}", Purpose = each.value.purpose }
 }
