@@ -36,8 +36,10 @@ while read -r stack key plan_sha build_key build_sha; do
     archive="$RUNNER_TEMP/${stack##*/}.build.tgz"
     aws s3 cp "s3://${STATE_BUCKET}/${build_key}" "$archive" --only-show-errors < /dev/null
     echo "${build_sha}  ${archive}" | sha256sum -c --strict -
-    # Only a .build/ directory may come out of the archive.
-    if tar -tzf "$archive" | grep -qvE '^\.build(/|$)'; then
+    # Only a .build/ directory may come out of the archive: no other top-level
+    # path, no absolute path, no ".." segment.
+    members=$(tar -tzf "$archive")
+    if grep -qvE '^\.build(/|$)' <<<"$members" || grep -qE '(^/|(^|/)\.\.(/|$))' <<<"$members"; then
       echo "::error::Unexpected path in the build archive for ${stack}"
       exit 1
     fi
