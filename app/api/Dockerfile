@@ -27,7 +27,8 @@ FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefee
 RUN apt-get update \
  && apt-get upgrade --yes --no-install-recommends \
  && rm -rf /var/lib/apt/lists/* \
- && python -m pip uninstall --yes pip
+ && python -m pip uninstall --yes pip \
+ && chown 10001:10001 /tmp
 ENV PATH=/venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
@@ -38,6 +39,9 @@ WORKDIR /app
 # A numeric user that exists nowhere: no shell, no home, no name to log in as.
 # The task definition also sets readonlyRootFilesystem and drops all capabilities.
 USER 10001:10001
+# The only writable path with a read-only root filesystem; declared as a
+# VOLUME so a Fargate task volume here is owned by this user, not root.
+VOLUME ["/tmp"]
 EXPOSE 8000
 CMD ["uvicorn", "taskapi.asgi:app", "--host", "0.0.0.0", "--port", "8000", \
      "--no-server-header", "--timeout-graceful-shutdown", "20"]
