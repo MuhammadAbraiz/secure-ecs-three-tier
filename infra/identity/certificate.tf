@@ -25,20 +25,23 @@ resource "aws_acm_certificate" "app" {
   }
 }
 
-resource "aws_route53_record" "app_validation" {
-  for_each = {
-    for o in aws_acm_certificate.app.domain_validation_options : o.domain_name => o
-  }
+# One name on the certificate, so one validation record. A for_each keyed by
+# domain name would put the domain in the resource address, and addresses
+# are printed in the public PR comment.
+locals {
+  app_validation = one(aws_acm_certificate.app.domain_validation_options)
+}
 
+resource "aws_route53_record" "app_validation" {
   zone_id         = var.hosted_zone_id
-  name            = each.value.resource_record_name
-  type            = each.value.resource_record_type
-  records         = [each.value.resource_record_value]
+  name            = local.app_validation.resource_record_name
+  type            = local.app_validation.resource_record_type
+  records         = [local.app_validation.resource_record_value]
   ttl             = 300
   allow_overwrite = false
 }
 
 resource "aws_acm_certificate_validation" "app" {
   certificate_arn         = aws_acm_certificate.app.arn
-  validation_record_fqdns = [for r in aws_route53_record.app_validation : r.fqdn]
+  validation_record_fqdns = [aws_route53_record.app_validation.fqdn]
 }
