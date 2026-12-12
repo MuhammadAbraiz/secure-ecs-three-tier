@@ -5,6 +5,9 @@ on:
     branches: [main]
     paths:
       - "infra/**"
+      - "scripts/plan-stacks.sh"
+      - "scripts/apply-stacks.sh"
+      - "scripts/plan-summary.sh"
       - ".github/workflows/deploy.yml"
   workflow_dispatch:
 
@@ -23,7 +26,8 @@ concurrency:
 env:
   TF_VERSION: 1.17.2
   AWS_REGION: us-east-1
-  STACK: infra/network
+  # Applied in this order. A stack may read resources from the ones before it.
+  STACKS: infra/network
   TF_IN_AUTOMATION: "true"
   TF_INPUT: "false"
   MAX_PLAN_AGE_SECONDS: 86400
@@ -42,9 +46,9 @@ jobs:
       TF_VAR_workload_boundary_arn: ${{ secrets.WORKLOAD_BOUNDARY_ARN }}
     outputs:
       has_changes: ${{ steps.plan.outputs.has_changes }}
-      plan_key: ${{ steps.store.outputs.plan_key }}
-      plan_sha256: ${{ steps.store.outputs.plan_sha256 }}
-      plan_created_at: ${{ steps.store.outputs.plan_created_at }}
+      manifest_key: ${{ steps.plan.outputs.manifest_key }}
+      manifest_sha256: ${{ steps.plan.outputs.manifest_sha256 }}
+      plan_created_at: ${{ steps.plan.outputs.plan_created_at }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -65,76 +69,16 @@ jobs:
           allowed-account-ids: ${{ secrets.AWS_ACCOUNT_ID }}
           mask-aws-account-id: true
 
-      - name: terraform init
+      # Plans every stack in order with the lock, scans each plan with Checkov,
+      # and stores the changed plans plus a SHA-256 manifest in the private
+      # state bucket. Saved plans hold cleartext values, so they never become
+      # GitHub artifacts, and the bucket expires them after a day.
+      - name: Plan, scan and store every stack
+        id: plan
         env:
           STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
           KMS_KEY_ARN: ${{ secrets.KMS_KEY_ARN }}
-        run: |
-          terraform -chdir="$STACK" init -no-color -lockfile=readonly \
-            -backend-config="bucket=${STATE_BUCKET}" \
-            -backend-config="kms_key_id=${KMS_KEY_ARN}" > /dev/null
-
-      - name: terraform plan
-        id: plan
-        run: |
-          set +e
-          terraform -chdir="$STACK" plan -no-color -lock-timeout=5m -detailed-exitcode -out=tfplan > plan.log 2>&1
-          code=$?
-          set -e
-          case "$code" in
-            0) echo "has_changes=false" >> "$GITHUB_OUTPUT" ;;
-            2) echo "has_changes=true"  >> "$GITHUB_OUTPUT" ;;
-            *) echo "::error::terraform plan failed"
-               grep -A3 -E '^(Error|│ Error)' plan.log | head -n 20
-               exit "$code" ;;
-          esac
-          terraform -chdir="$STACK" show -json tfplan > tfplan.json
-          grep -E '^(Plan:|No changes)' plan.log || true
-
-      # The plan that gets applied is scanned too, not only the PR plan.
-      - name: Checkov (plan)
-        id: checkov
-        run: |
-          bash scripts/install-checkov.sh
-          set +e
-          "$RUNNER_TEMP/checkov/bin/checkov" -f tfplan.json --framework terraform_plan \
-            --repo-root-for-plan-enrichment "$STACK" \
-            --quiet --compact -o json > checkov.json 2> checkov.err
-          echo "exit=$?" >> "$GITHUB_OUTPUT"
-
-      - name: Summary for the approver
-        run: |
-          bash scripts/plan-summary.sh tfplan.json checkov.json "main" "$GITHUB_SHA" > summary.md
-          cat summary.md >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Block on Checkov findings
-        if: steps.checkov.outputs.exit != '0'
-        run: |
-          echo "::error::Checkov found failed checks in the plan. Nothing will be applied."
-          exit 1
-
-      # Saved plans hold cleartext values, so they go to the private state
-      # bucket (expires after a day), never to a public GitHub artifact.
-      - name: Store the plan
-        id: store
-        if: steps.plan.outputs.has_changes == 'true'
-        env:
-          STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
-        run: |
-          key="plans/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}/network.tfplan"
-          sha=$(sha256sum "$STACK/tfplan" | cut -d' ' -f1)
-          aws s3 cp "$STACK/tfplan" "s3://${STATE_BUCKET}/${key}" --only-show-errors
-          {
-            echo "plan_key=${key}"
-            echo "plan_sha256=${sha}"
-            echo "plan_created_at=$(date -u +%s)"
-          } >> "$GITHUB_OUTPUT"
-          {
-            echo
-            echo "**Plan SHA-256:** \`${sha}\`"
-            echo
-            echo "Approve the **production** deployment to apply exactly this plan."
-          } >> "$GITHUB_STEP_SUMMARY"
+        run: bash scripts/plan-stacks.sh main "main" "$GITHUB_SHA"
 
   apply:
     name: apply
@@ -171,36 +115,12 @@ jobs:
           allowed-account-ids: ${{ secrets.AWS_ACCOUNT_ID }}
           mask-aws-account-id: true
 
-      - name: terraform init
+      # Applies the exact bytes that were scanned and approved, or nothing.
+      - name: Verify and apply the approved plans
         env:
           STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
           KMS_KEY_ARN: ${{ secrets.KMS_KEY_ARN }}
-        run: |
-          terraform -chdir="$STACK" init -no-color -lockfile=readonly \
-            -backend-config="bucket=${STATE_BUCKET}" \
-            -backend-config="kms_key_id=${KMS_KEY_ARN}" > /dev/null
-
-      # Applies the exact bytes that were scanned and approved, or nothing.
-      - name: Fetch and verify the approved plan
-        env:
-          STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
-          PLAN_KEY: ${{ needs.plan.outputs.plan_key }}
-          PLAN_SHA256: ${{ needs.plan.outputs.plan_sha256 }}
+          MANIFEST_KEY: ${{ needs.plan.outputs.manifest_key }}
+          MANIFEST_SHA256: ${{ needs.plan.outputs.manifest_sha256 }}
           PLAN_CREATED_AT: ${{ needs.plan.outputs.plan_created_at }}
-        run: |
-          age=$(( $(date -u +%s) - PLAN_CREATED_AT ))
-          if [ "$age" -gt "$MAX_PLAN_AGE_SECONDS" ]; then
-            echo "::error::The plan is ${age}s old. Re-run the workflow for a fresh plan and approval."
-            exit 1
-          fi
-          aws s3 cp "s3://${STATE_BUCKET}/${PLAN_KEY}" "$STACK/tfplan" --only-show-errors
-          echo "${PLAN_SHA256}  $STACK/tfplan" | sha256sum -c -
-
-      - name: terraform apply
-        run: |
-          set +e
-          terraform -chdir="$STACK" apply -no-color -lock-timeout=5m tfplan > apply.log 2>&1
-          code=$?
-          set -e
-          grep -A3 -E '^(Apply complete|Error|│ Error)' apply.log || true
-          exit "$code"
+        run: bash scripts/apply-stacks.sh

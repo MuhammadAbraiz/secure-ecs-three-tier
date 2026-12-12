@@ -19,7 +19,8 @@ concurrency:
 env:
   TF_VERSION: 1.17.2
   AWS_REGION: us-east-1
-  STACK: infra/network
+  # Applied in this order. A stack may read resources from the ones before it.
+  STACKS: infra/network
   TF_IN_AUTOMATION: "true"
   TF_INPUT: "false"
 
@@ -44,7 +45,7 @@ jobs:
 
       - name: terraform validate
         run: |
-          for dir in bootstrap "$STACK"; do
+          for dir in bootstrap $STACKS; do
             terraform -chdir="$dir" init -backend=false -lockfile=readonly -no-color > /dev/null
             terraform -chdir="$dir" validate -no-color
           done
@@ -105,60 +106,24 @@ jobs:
           allowed-account-ids: ${{ secrets.AWS_ACCOUNT_ID }}
           mask-aws-account-id: true
 
-      - name: terraform init
+      # Plans every stack in order without the lock, scans each plan with
+      # Checkov and writes summary.md. Raw plans stay out of the log.
+      - name: Plan and scan every stack
         env:
           STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
           KMS_KEY_ARN: ${{ secrets.KMS_KEY_ARN }}
-        run: |
-          terraform -chdir="$STACK" init -no-color -lockfile=readonly \
-            -backend-config="bucket=${STATE_BUCKET}" \
-            -backend-config="kms_key_id=${KMS_KEY_ARN}" > /dev/null
-
-      # A preview only, so no lock. The raw plan goes to a file, never to the
-      # public log, because plans can contain sensitive values.
-      - name: terraform plan
-        run: |
-          set +e
-          terraform -chdir="$STACK" plan -no-color -lock=false -out=tfplan > plan.log 2>&1
-          code=$?
-          set -e
-          if [ "$code" -ne 0 ]; then
-            echo "::error::terraform plan failed"
-            grep -A3 -E '^(Error|│ Error)' plan.log | head -n 20
-            exit "$code"
-          fi
-          terraform -chdir="$STACK" show -json tfplan > tfplan.json
-          grep -E '^(Plan:|No changes)' plan.log || true
-
-      - name: Checkov (plan)
-        id: checkov
-        run: |
-          bash scripts/install-checkov.sh
-          set +e
-          "$RUNNER_TEMP/checkov/bin/checkov" -f tfplan.json --framework terraform_plan \
-            --repo-root-for-plan-enrichment "$STACK" \
-            --quiet --compact -o json > checkov.json 2> checkov.err
-          echo "exit=$?" >> "$GITHUB_OUTPUT"
-
-      - name: Summary
-        env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          bash scripts/plan-summary.sh tfplan.json checkov.json "PR #${PR_NUMBER}" "$HEAD_SHA" > summary.md
-          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+        run: bash scripts/plan-stacks.sh pr "PR #${PR_NUMBER}" "$HEAD_SHA"
 
+      # Uploaded even when a scan fails, so the PR comment shows why.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
         with:
           name: plan-summary
           path: summary.md
+          if-no-files-found: ignore
           retention-days: 1
-
-      - name: Fail on Checkov findings
-        if: steps.checkov.outputs.exit != '0'
-        run: |
-          echo "::error::Checkov found failed checks in the plan. See the PR comment."
-          exit 1
 
   test-api:
     name: test api
