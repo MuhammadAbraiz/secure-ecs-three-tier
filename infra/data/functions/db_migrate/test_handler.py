@@ -207,3 +207,14 @@ def test_tls_context_verifies_host_and_certificate(tmp_path, monkeypatch):
     assert ctx.verify_mode == ssl.CERT_REQUIRED
     assert ctx.check_hostname is True
     assert ctx.minimum_version == ssl.TLSVersion.TLSv1_2
+
+
+def test_tls_checks_fail_cleanly_without_tls(master):
+    # This test server has no TLS and no rds.force_ssl: both TLS checks must
+    # fail as checks (not crash), so the report names them.
+    con, _ = master
+    handler.migrate(con, SQL)
+    with pytest.raises(RuntimeError) as failed:
+        handler.verify(con, require_tls=True)
+    assert "this session uses TLS 1.2 or later" in str(failed.value)
+    assert "the server refuses connections without TLS" in str(failed.value)

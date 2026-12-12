@@ -160,9 +160,12 @@ def verify(con, require_tls: bool = True) -> dict:
     if require_tls:
         tls = con.run("SELECT ssl, version FROM pg_stat_ssl WHERE pid = pg_backend_pid()")
         checks["this session uses TLS 1.2 or later"] = bool(tls) and tls[0][0] and tls[0][1] in ("TLSv1.2", "TLSv1.3")
+        # rds.force_ssl is an RDS setting that pg_settings doesn't list;
+        # current_setting reads it (missing_ok, so a non-RDS server fails
+        # the check instead of raising).
         checks["the server refuses connections without TLS"] = _one(
-            con, "SELECT setting FROM pg_settings WHERE name = 'rds.force_ssl'"
-        ) == "1"
+            con, "SELECT current_setting('rds.force_ssl', true)"
+        ) in ("1", "on")
         facts["tls_version"] = tls[0][1] if tls else None
 
     failed = [name for name, ok in checks.items() if not ok]
