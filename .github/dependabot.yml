@@ -39,6 +39,12 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+  - package-ecosystem: pip
+    directory: /bootstrap/functions/signature_check
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
   - package-ecosystem: npm
     directory: /app/web
     schedule:
