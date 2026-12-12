@@ -44,6 +44,13 @@ PASS  taskapp-apply pass a project role to Lambda                  expected allo
 PASS  taskapp-apply pass a project role to EC2                     expected implicitDeny  got implicitDeny
 PASS  taskapp-apply create function not named taskapp-*            expected implicitDeny  got implicitDeny
 PASS  taskapp-apply create schedule not named taskapp-*            expected implicitDeny  got implicitDeny
+PASS  taskapp-apply pass a project role to ECS tasks               expected allowed       got allowed
+PASS  taskapp-apply attach a managed policy to a project role      expected explicitDeny  got explicitDeny
+PASS  taskapp-apply create service in the project cluster          expected allowed       got allowed
+PASS  taskapp-apply create service in another cluster              expected implicitDeny  got implicitDeny
+PASS  taskapp-apply task definition tagged Project=other           expected implicitDeny  got implicitDeny
+PASS  taskapp-apply task definition, not privileged                expected allowed       got allowed
+PASS  taskapp-apply task definition with a privileged container    expected explicitDeny  got explicitDeny
 PASS  boundary logs:PutLogEvents /taskapp/ stream                  expected allowed       got allowed
 PASS  boundary logs:CreateLogStream /taskapp/ stream               expected allowed       got allowed
 PASS  boundary logs:PutLogEvents other log group                   expected implicitDeny  got implicitDeny
@@ -51,3 +58,8 @@ PASS  boundary s3:GetObject                                        expected impl
 PASS  boundary iam:CreateRole                                      expected implicitDeny  got implicitDeny
 PASS  boundary s3:GetObject jwks.json                              expected allowed       got allowed
 PASS  boundary s3:PutObject other key in jwks bucket               expected implicitDeny  got implicitDeny
+PASS  boundary ecr:BatchGetImage project repo                      expected allowed       got allowed
+PASS  boundary ecr:BatchGetImage other repo                        expected implicitDeny  got implicitDeny
+PASS  boundary elb:ModifyRule another load balancer                expected implicitDeny  got implicitDeny
+PASS  boundary lambda:InvokeFunction other function                expected implicitDeny  got implicitDeny
+PASS  boundary kms:Decrypt any other key                           expected implicitDeny  got implicitDeny

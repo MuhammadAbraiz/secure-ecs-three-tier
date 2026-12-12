@@ -26,6 +26,14 @@ foreach ($role in "$Project-plan-pr", "$Project-plan", "$Project-apply", "$Proje
     $doc = aws iam get-role-policy --role-name $role --policy-name $p --query PolicyDocument --output json
     Test-Policy "$role/$p" $doc 'IDENTITY_POLICY' $null
   }
+  # Customer managed policies attached from bootstrap (AWS managed ones such
+  # as ReadOnlyAccess are skipped: AWS maintains them).
+  $attached = aws iam list-attached-role-policies --role-name $role --query "AttachedPolicies[?starts_with(PolicyArn, 'arn:aws:iam::$account')].PolicyArn" --output json | ConvertFrom-Json
+  foreach ($pa in $attached) {
+    $pv = aws iam get-policy --policy-arn $pa --query Policy.DefaultVersionId --output text
+    $doc = aws iam get-policy-version --policy-arn $pa --version-id $pv --query PolicyVersion.Document --output json
+    Test-Policy "$role/$($pa.Split('/')[-1])" $doc 'IDENTITY_POLICY' $null
+  }
 }
 
 $arn = "arn:aws:iam::${account}:policy/$Project-workload-boundary"
