@@ -19,7 +19,7 @@ echo "${MANIFEST_SHA256}  ${manifest}" | sha256sum -c --strict -
 
 # Fetch and verify every plan first, so a bad one stops the run before any
 # stack changes.
-while read -r stack key plan_sha; do
+while read -r stack key plan_sha build_key build_sha; do
   if ! [[ "$stack" =~ ^infra/[a-z-]+$ ]]; then
     echo "::error::Unexpected stack in manifest: ${stack}"
     exit 1
@@ -29,9 +29,23 @@ while read -r stack key plan_sha; do
     -backend-config="kms_key_id=${KMS_KEY_ARN}" < /dev/null > /dev/null
   aws s3 cp "s3://${STATE_BUCKET}/${key}" "$stack/tfplan" --only-show-errors < /dev/null
   echo "${plan_sha}  ${stack}/tfplan" | sha256sum -c --strict -
+
+  # Build outputs the plan was made from (Lambda zips), verified before use.
+  # The plan itself also pins each zip's hash (source_code_hash).
+  if [ "${build_key:--}" != "-" ]; then
+    archive="$RUNNER_TEMP/${stack##*/}.build.tgz"
+    aws s3 cp "s3://${STATE_BUCKET}/${build_key}" "$archive" --only-show-errors < /dev/null
+    echo "${build_sha}  ${archive}" | sha256sum -c --strict -
+    # Only a .build/ directory may come out of the archive.
+    if tar -tzf "$archive" | grep -qvE '^\.build(/|$)'; then
+      echo "::error::Unexpected path in the build archive for ${stack}"
+      exit 1
+    fi
+    tar -C "$stack" -xzf "$archive"
+  fi
 done < "$manifest"
 
-while read -r stack _ _; do
+while read -r stack _; do
   echo "::group::apply ${stack}"
   set +e
   terraform -chdir="$stack" apply -no-color -lock-timeout=5m tfplan < /dev/null > "$RUNNER_TEMP/apply.log" 2>&1
