@@ -13,6 +13,7 @@ updates:
     directories:
       - /bootstrap
       - /infra/network
+      - /infra/identity
     schedule:
       interval: weekly
     cooldown:
