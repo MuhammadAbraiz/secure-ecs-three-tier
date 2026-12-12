@@ -21,8 +21,8 @@ command and screenshot, so you can follow along in your own AWS account.
 | 3 | App and container images: test, build, scan, sign, push | Done |
 | 4 | ALB with HTTPS, WAF, Cognito sign-in | Done |
 | 5 | ECS services, blue/green deploys, signature check before start | Done |
-| 6 | RDS PostgreSQL with IAM auth and row-level security, private S3 | Next |
-| 7 | Logs, alarms, CloudTrail, GuardDuty, and the attack articles | |
+| 6 | RDS PostgreSQL with IAM auth and row-level security | Done |
+| 7 | Logs, alarms, CloudTrail, GuardDuty, DNSSEC, and the attack articles | Next |
 
 ## Layout
 
@@ -32,6 +32,7 @@ bootstrap/        Applied once from a laptop: state bucket, KMS key, GitHub OIDC
                   Route 53 hosted zone, budget
 infra/network/    VPC, subnets, routes, NACLs, S3 gateway endpoint, flow logs
 infra/identity/   App certificate and Cognito user pool (stays up, free)
+infra/data/       PostgreSQL on RDS, the migration function (torn down when idle)
 infra/edge/       Load balancer, WAF, app DNS record (torn down when idle)
 infra/app/        ECS cluster, services, endpoints, signature check (torn down when idle)
 app/api/          FastAPI service: Cognito token checks, row-level security
@@ -133,19 +134,49 @@ docs/             Engineering rules every change follows
   denied registering one), ARM64 on Fargate Spot, no public IP.
 - **Roles get only inline policies written here.** Each carries the
   boundary; the deploy role is denied attaching managed policies.
+
+## Security decisions in step 6
+
+- **No stored database password anywhere.** RDS creates the master password,
+  keeps it in Secrets Manager under the project key and rotates it every 7
+  days. The API signs in as `taskapp_app` with 15-minute IAM tokens only
+  (`rds_iam`), and its role may do that on this instance, as that user,
+  nothing else. The deploy role is denied creating a database whose master
+  password isn't managed this way, or one that is publicly accessible.
+- **The database has no route to anything.** It sits in the isolated subnets
+  (a local route only), and port 5432 is open to two security groups: the
+  API's and the migration function's.
+- **TLS is checked from both ends.** Clients verify the server's certificate
+  and host name against the RDS bundle (`verify-full`), and the server
+  refuses plain connections. The migration function proves the second by
+  trying one, as a user that doesn't exist, so no password is ever sent.
+- **Migrations are reviewed code, applied by the pipeline.** A function in
+  the private subnets runs `app/api/sql` during the apply: roles first, then
+  each new file once as `taskapp_owner`. An applied file that changes or
+  disappears stops the deploy. Then it checks 17 things, among them: RLS is
+  enabled and forced, the API role owns nothing, can't bypass RLS, can't
+  truncate, and `PUBLIC` can't connect. Any failure fails the apply.
+- **Logs show who signed in and what changed, never the data.** Sign-ins,
+  sign-outs, schema changes and slow queries are logged, without bind values,
+  to log groups encrypted with the project key.
+- **Torn-down stacks stay down.** The `PAUSED_STACKS` repo variable keeps a
+  merge from rebuilding them. To bring them back, run `deploy` with only
+  `infra/app` paused (the edge comes up), then with nothing paused.
+
 ## Checks
 
 ```powershell
 ./scripts/validate-policies.ps1   # IAM Access Analyzer on every live policy
-./scripts/test-guardrails.ps1     # 65 allow/deny tests against the live account
-./scripts/test-network.ps1        # 22 checks on the deployed VPC
+./scripts/test-guardrails.ps1     # 77 allow/deny tests against the live account
+./scripts/test-network.ps1        # 25 checks on the deployed VPC
 python scripts/test-edge.py <app-host> <cognito-domain> <client-id>
                                   # 28 checks on the live edge and app from outside
 ```
 
 Every pull request also runs `terraform fmt` and `validate`, Checkov on the
-code and on the plan, the API tests against PostgreSQL 17, and the image
-build, scan and smoke test. All of them must pass before `main` accepts it.
+code and on the plan, the API and migration tests against PostgreSQL 17, and
+the image build, scan and smoke test. All of them must pass before `main`
+accepts it.
 
 Latest results are in [`evidence/`](evidence/).
 
@@ -174,5 +205,7 @@ a few cents a day for VPC flow logs, and USD 0.02 for each image ECR signs.
 The edge (load balancer, its public IPs and WAF) costs about USD 1 a day while
 it's up, so I run the `teardown` workflow when I stop and `deploy` to bring it
 back. With the app up too (two Spot tasks and three interface endpoints) the
-total is about USD 2.50 a day, so `teardown` removes the app and the edge
-together. Cognito is free up to 10,000 monthly users. RDS comes next.
+total is about USD 2.50 a day. The database adds about USD 1 a day (a
+db.t4g.micro, 20 GB of gp3, and the Secrets Manager endpoint the migration
+function uses), so `teardown` removes the app, the edge and the database
+together. Cognito is free up to 10,000 monthly users.

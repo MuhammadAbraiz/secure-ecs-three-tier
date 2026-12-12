@@ -1,0 +1,53 @@
+﻿# The database instance, as RDS describes it
+
+{
+    "engine": "postgres",
+    "version": "17.9",
+    "class": "db.t4g.micro",
+    "multiAZ": false,
+    "publiclyAccessible": false,
+    "iamAuth": true,
+    "storageEncrypted": true,
+    "kmsKeyIsProjectKey": "project key (alias/taskapp)",
+    "certificateAuthority": "rds-ca-ecc384-g1",
+    "masterPasswordIn": "active",
+    "logsExported": [
+        "postgresql",
+        "upgrade"
+    ],
+    "performanceInsights": true,
+    "backupDays": 7,
+    "autoMinorUpgrades": true,
+    "subnetGroup": "taskapp-isolated",
+    "parameterGroup": "taskapp-postgres17"
+}
+
+# Parameters set in taskapp-postgres17 (user), and the two TLS ones (system default, also set in code)
+
+log_connections	1	user
+log_disconnections	1	user
+log_min_duration_statement	1000	user
+log_parameter_max_length	0	user
+log_statement	ddl	user
+rds.force_ssl	1	system
+ssl_min_protocol_version	TLSv1.2	system
+
+# Routes from the database subnets (no internet gateway, no NAT)
+
+10.20.0.0/16	None	local
+
+# Who may reach port 5432 (security group taskapp-db, inbound)
+
+ingress 5432-5432 from security group taskapp-db-migrate
+ingress 5432-5432 from security group taskapp-api
+
+# IAM: the API task role may sign in as taskapp_app on this instance only (policy simulator)
+
+rds-db:connect as taskapp_app, this instance                   allowed
+rds-db:connect as taskapp_admin (the master user)              implicitDeny
+rds-db:connect as taskapp_app, another instance                implicitDeny
+secretsmanager:GetSecretValue on the master secret             implicitDeny
+
+# The migration function's report from its last run (CloudWatch Logs)
+
+2026-12-12T16:19:37 {"checks": {"owner role exists and cannot log in": "pass", "owner role is not superuser and cannot bypass RLS": "pass", "app role exists and can log in": "pass", "app role is not superuser and cannot bypass RLS": "pass", "app role cannot create roles or databases": "pass", "app role signs in with IAM only (rds_iam)": "pass", "app role owns nothing": "pass", "app role cannot create objects in public": "pass", "tasks is owned by the owner role": "pass", "tasks has row-level security enabled": "pass", "tasks forces row-level security on its owner too": "pass", "tasks has the owner-only policy": "pass", "app role may select, insert, update, delete tasks": "pass", "app role may not truncate, reference or trigger on tasks": "pass", "PUBLIC may not connect to the database": "pass", "this session uses TLS 1.2 or later": "pass", "the server refuses connections without TLS": "pass"}, "server_version": "17.9", "tls_version": "TLSv1.3", "applied_this_run": []}

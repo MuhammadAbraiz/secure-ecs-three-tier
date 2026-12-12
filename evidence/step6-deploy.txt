@@ -1,0 +1,31 @@
+﻿# Step 6 deploys of infra/data, in order. Each stop was a failed apply,
+# fixed by a reviewed PR; nothing was changed by hand except bootstrap.
+
+1. #28  RDS, subnet group, parameters, endpoint created. The migration function
+        was refused: encrypting its environment with the project key needs
+        kms:CreateGrant (Lambda). The environment holds no secrets: #29 drops the key.
+2. #29  Lambda refused the role: "does not have permissions to call
+        DeleteNetworkInterface on EC2". It checks against resource "*" (the IAM
+        simulator agrees). #30: role and boundary use "*" like the AWS managed
+        AWSLambdaVPCAccessExecutionRole; also fixes a parameter group plan drift.
+3. #30  Function created; Terraform's invoke was refused: it calls the qualified
+        ARN (:$LATEST). #31 adds it to the deploy role (bootstrap).
+4. #31  Function ran: roles and 001_schema.sql applied, then the last check
+        crashed: pg_settings has no row for rds.force_ssl (log below, 16:00).
+5. #32  current_setting() still did not return 1 for the master user (16:07).
+6. #33  The check now tries a plain connection and requires the "no encryption"
+        refusal. 17/17 checks pass (16:19).
+
+Edge and app were then brought back in two runs (edge first: the app looks
+up the load balancer), and both services deployed through the signature check.
+
+# Every run of the migration function, oldest first (CloudWatch Logs)
+
+2026-12-12T16:00:18 {"timestamp": "2026-12-12T16:00:18Z", "level": "ERROR", "errorMessage": "list index out of range", "errorType": "IndexError", "requestId": "5f3739f6-92f0-438f-8e26-a56822a6eace", "stackTrace": [...]}
+2026-12-12T16:07:56 {"timestamp": "2026-12-12T16:07:56Z", "level": "ERROR", "errorMessage": "database checks failed: the server refuses connections without TLS", "errorType": "RuntimeError", "requestId": "93fb3bfc-ffa7-4e3e-9717-4416763683d1", "stackTrace": [...]}
+2026-12-12T16:19:37 {"checks": {"owner role exists and cannot log in": "pass", "owner role is not superuser and cannot bypass RLS": "pass", "app role exists and can log in": "pass", "app role is not superuser and cannot bypass RLS": "pass", "app role cannot create roles or databases": "pass", "app role signs in with IAM only (rds_iam)": "pass", "app role owns nothing": "pass", "app role cannot create objects in public": "pass", "tasks is owned by the owner role": "pass", "tasks has row-level security enabled": "pass", "tasks forces row-level security on its owner too": "pass", "tasks has the owner-only policy": "pass", "app role may select, insert, update, delete tasks": "pass", "app role may not truncate, reference or trigger on tasks": "pass", "PUBLIC may not connect to the database": "pass", "this session uses TLS 1.2 or later": "pass", "the server refuses connections without TLS": "pass"}, "server_version": "17.9", "tls_version": "TLSv1.3", "applied_this_run": []}
+
+# ECS services after the deploy
+
+web	1	1	COMPLETED
+api	1	1	COMPLETED
