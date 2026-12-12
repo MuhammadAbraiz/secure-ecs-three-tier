@@ -90,6 +90,8 @@ data "aws_iam_policy_document" "migrate" {
 }
 
 resource "aws_iam_role_policy" "migrate" {
+  #checkov:skip=CKV_AWS_290:Only LambdaVpcInterfaces is unscoped: Lambda checks those network interface actions against "*" (see that statement).
+  #checkov:skip=CKV_AWS_355:Same statement and reason as CKV_AWS_290.
   name   = "migrate"
   role   = aws_iam_role.migrate.id
   policy = data.aws_iam_policy_document.migrate.json
