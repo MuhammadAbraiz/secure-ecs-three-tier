@@ -19,8 +19,8 @@ command and screenshot, so you can follow along in your own AWS account.
 | 1 | Bootstrap (state, KMS, OIDC roles, boundary, ECR, budget) and the VPC | Done |
 | 2 | Pipeline: PR plans, approved apply of the reviewed plan | Done |
 | 3 | App and container images: test, build, scan, sign, push | Done |
-| 4 | ALB with HTTPS, WAF, Cognito sign-in | Next |
-| 5 | ECS services, blue/green deploys, signature check before start | |
+| 4 | ALB with HTTPS, WAF, Cognito sign-in | Done |
+| 5 | ECS services, blue/green deploys, signature check before start | Next |
 | 6 | RDS PostgreSQL with IAM auth and row-level security, private S3 | |
 | 7 | Logs, alarms, CloudTrail, GuardDuty, and the attack articles | |
 
@@ -31,11 +31,13 @@ bootstrap/        Applied once from a laptop: state bucket, KMS key, GitHub OIDC
                   roles, permissions boundary, ECR repositories, image signing,
                   Route 53 hosted zone, budget
 infra/network/    VPC, subnets, routes, NACLs, S3 gateway endpoint, flow logs
+infra/identity/   App certificate and Cognito user pool (stays up, free)
+infra/edge/       Load balancer, WAF, app DNS record (torn down when idle)
 app/api/          FastAPI service: Cognito token checks, row-level security
 app/web/          React app on unprivileged nginx, sign-in with PKCE
-.github/          PR, deploy and image workflows, Dependabot
+.github/          PR, deploy, teardown and image workflows, Dependabot
 scripts/          Policy validation, guardrail and network tests, scanner
-                  installers, image smoke test, plan summary
+                  installers, image smoke test, edge test, plan and apply
 tools/checkov/    Checkov pinned with a SHA-256 for every package
 evidence/         Redacted output of the checks for each step
 docs/             Engineering rules every change follows
@@ -90,12 +92,34 @@ docs/             Engineering rules every change follows
   days before proposing a new release. Security fixes can skip the wait, with
   the reason written down.
 
+## Security decisions in step 4
+
+- **The deploy role enforces the TLS policy itself.** Any HTTPS listener must
+  use `ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09` (TLS 1.3 and 1.2, forward
+  secrecy, post-quantum key exchange). A Terraform change can't weaken it.
+- **The load balancer only talks to the app's name.** Any other Host header
+  gets a 404. It drops invalid headers, uses the strictest desync protection,
+  fails closed if WAF can't inspect a request, and hides its Server header.
+  HSTS, nosniff and X-Frame-Options are set on every response.
+- **WAF runs four AWS managed rule groups and a per-IP rate limit.** It logs
+  only blocked and counted requests, with the Authorization and Cookie headers
+  redacted, so the logs never hold a credential.
+- **Logs live where the pipeline can't delete them.** The WAF log group and
+  the access-log bucket are in bootstrap, so a teardown keeps them.
+- **Sign-in is MFA-only and invite-only.** Cognito Essentials, TOTP required,
+  no self sign-up, 14+ character passwords, a public client with the code flow
+  and PKCE only, and 60-minute tokens.
+- **The domain never appears in the repo or the public PR comments.** The
+  pipeline reads it from the hosted zone, masks it in the logs and strips it
+  from the plan summary.
 ## Checks
 
 ```powershell
 ./scripts/validate-policies.ps1   # IAM Access Analyzer on every live policy
 ./scripts/test-guardrails.ps1     # 46 allow/deny tests against the live account
 ./scripts/test-network.ps1        # 22 checks on the deployed VPC
+python scripts/test-edge.py <app-host> <cognito-domain> <client-id>
+                                  # 22 checks on the live edge from outside
 ```
 
 Every pull request also runs `terraform fmt` and `validate`, Checkov on the
@@ -117,7 +141,8 @@ provider already in the account.
 4. Add the repo secrets (`AWS_ACCOUNT_ID`, `PLAN_PR_ROLE_ARN`, `PLAN_ROLE_ARN`,
    `TF_STATE_BUCKET`, `KMS_KEY_ARN`, `WORKLOAD_BOUNDARY_ARN`) and a `production`
    environment with a required reviewer, limited to `main`, holding `APPLY_ROLE_ARN`.
-   Add an `images` environment limited to `main`, holding `IMAGES_ROLE_ARN`.
+   Add an `images` environment limited to `main`, holding `IMAGES_ROLE_ARN`,
+   and the `HOSTED_ZONE_ID` repo secret from `terraform output hosted_zone_id`.
 5. Point your domain's nameservers at the four in `terraform output name_servers`.
 6. Confirm the email AWS Budgets sends, or the alerts won't arrive.
 
@@ -125,5 +150,6 @@ provider already in the account.
 
 About USD 2 a month for the bootstrap (mostly the KMS key and the hosted zone),
 a few cents a day for VPC flow logs, and USD 0.02 for each image ECR signs.
-Later steps add the load balancer, Fargate tasks and RDS; I tear those down
-when I'm not working on them.
+The edge (load balancer, its public IPs and WAF) costs about USD 1 a day while
+it's up, so I run the `teardown` workflow when I stop and `deploy` to bring it
+back. Cognito is free up to 10,000 monthly users. Fargate and RDS come next.
