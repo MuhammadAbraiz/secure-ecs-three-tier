@@ -16,6 +16,17 @@ resource "aws_security_group" "migrate" {
   description = "Migration function: PostgreSQL and the Secrets Manager endpoint only"
   vpc_id      = data.aws_vpc.main.id
   tags        = { Name = "${var.project}-db-migrate" }
+
+  # Lambda deletes the function's network interfaces up to 20 minutes after
+  # the function, using the function's role. On destroy, this group waits for
+  # that, and the role is destroyed only after the group (depends_on). The
+  # first teardown deleted the role first and left the interfaces stuck
+  # (evidence/step6-deploy.txt).
+  timeouts {
+    delete = "40m"
+  }
+
+  depends_on = [aws_iam_role_policy.migrate]
 }
 
 resource "aws_security_group" "secrets_endpoint" {
