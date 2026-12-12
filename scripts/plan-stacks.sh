@@ -90,7 +90,17 @@ for stack in $STACKS; do
     plan_sha=$(sha256sum "$stack/tfplan" | cut -d' ' -f1)
     key="plans/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}/${name}.tfplan"
     aws s3 cp "$stack/tfplan" "s3://${STATE_BUCKET}/${key}" --only-show-errors
-    echo "${stack} ${key} ${plan_sha}" >> "$work/manifest"
+    # Files the plan was built from but git doesn't hold (Lambda zips made by
+    # archive_file) travel with the plan, pinned by their own SHA-256.
+    build_key="-"
+    build_sha="-"
+    if [ -d "$stack/.build" ]; then
+      tar -C "$stack" -czf "$work/${name}.build.tgz" .build
+      build_sha=$(sha256sum "$work/${name}.build.tgz" | cut -d' ' -f1)
+      build_key="plans/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}/${name}.build.tgz"
+      aws s3 cp "$work/${name}.build.tgz" "s3://${STATE_BUCKET}/${build_key}" --only-show-errors
+    fi
+    echo "${stack} ${key} ${plan_sha} ${build_key} ${build_sha}" >> "$work/manifest"
   fi
   echo "::endgroup::"
 done
