@@ -11,5 +11,5 @@ output "task_definitions" {
 }
 
 output "signature_check_function" {
-  value = aws_lambda_function.signature_check.function_name
+  value = data.aws_lambda_function.signature_check.function_name
 }

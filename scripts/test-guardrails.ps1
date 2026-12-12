@@ -163,3 +163,49 @@ Expect "$apply switch the database to a password I set" 'explicitDeny' (Sim $app
 Expect "$apply delete a database not named $Project-*" 'implicitDeny' (Sim $apply 'rds:DeleteDBInstance' "arn:aws:rds:${Region}:${account}:db:other" $null)
 Expect "$apply key grant for RDS" 'allowed' (Sim $apply 'kms:CreateGrant' $keyArn @((Ctx 'kms:ViaService' 'string' "rds.$Region.amazonaws.com"), (Ctx 'kms:GrantIsForAWSResource' 'boolean' 'true')))
 Expect "$apply key grant called directly" 'implicitDeny' (Sim $apply 'kms:CreateGrant' $keyArn (Ctx 'kms:GrantIsForAWSResource' 'boolean' 'false'))
+
+# 8. Hardening after the security review. The signature check is out of the
+#    pipeline's reach, the closed route tables stay closed, function code
+#    can't use Lambda's network permissions, and only the images role pushes.
+$hookFn  = "arn:aws:lambda:${Region}:${account}:function:$Project-signature-check"
+$relayFn = "arn:aws:lambda:${Region}:${account}:function:$Project-jwks-relay"
+Expect "$apply update the signature check's code" 'explicitDeny' (Sim $apply 'lambda:UpdateFunctionCode' $hookFn $null)
+Expect "$apply change the signature check's configuration" 'explicitDeny' (Sim $apply 'lambda:UpdateFunctionConfiguration' $hookFn $null)
+Expect "$apply update another project function (control)" 'allowed' (Sim $apply 'lambda:UpdateFunctionCode' $relayFn $null)
+Expect "$apply edit the signature check's role policy" 'explicitDeny' (Sim $apply 'iam:PutRolePolicy' "arn:aws:iam::${account}:role/$Project-signature-check" (Ctx 'iam:PermissionsBoundary' 'string' $bnd))
+Expect "$apply delete the signature check's log group" 'explicitDeny' (Sim $apply 'logs:DeleteLogGroup' "arn:aws:logs:${Region}:${account}:log-group:/$Project/signature-check" $null)
+function RouteTable($name) {
+  $id = aws ec2 describe-route-tables --region $Region --filters "Name=tag:Name,Values=$name" --query 'RouteTables[0].RouteTableId' --output text
+  "arn:aws:ec2:${Region}:${account}:route-table/$id"
+}
+$rtPrivate, $rtIsolated, $rtPublic = (RouteTable "$Project-private"), (RouteTable "$Project-isolated"), (RouteTable "$Project-public")
+Expect "$apply add a route to the isolated route table" 'explicitDeny' (Sim $apply 'ec2:CreateRoute' $rtIsolated $null)
+Expect "$apply add a route to the private route table" 'explicitDeny' (Sim $apply 'ec2:CreateRoute' $rtPrivate $null)
+Expect "$apply replace a route in the isolated route table" 'explicitDeny' (Sim $apply 'ec2:ReplaceRoute' $rtIsolated $null)
+Expect "$apply move a subnet off the isolated route table" 'explicitDeny' (Sim $apply 'ec2:DisassociateRouteTable' $rtIsolated $null)
+Expect "$apply add a route to the public route table (control)" 'allowed' (Sim $apply 'ec2:CreateRoute' $rtPublic $null)
+
+$bndDoc = aws iam get-policy-version --policy-arn $bnd --version-id (aws iam get-policy --policy-arn $bnd --query Policy.DefaultVersionId --output text) --query PolicyVersion.Document --output json | Out-String | ConvertFrom-Json | ConvertTo-Json -Depth 10 -Compress
+$bndFile = New-TemporaryFile
+[IO.File]::WriteAllText($bndFile, '[' + ($bndDoc | ConvertTo-Json) + ']')
+function SimBoundaryCtx($action, $resource, $ctx) {
+  $cli = @('iam', 'simulate-custom-policy', '--policy-input-list', "file://$bndFile", '--action-names', $action,
+           '--resource-arns', $resource, '--query', 'EvaluationResults[0].EvalDecision', '--output', 'text')
+  if ($ctx) { $cli += @('--context-entries') + @($ctx) }
+  aws @cli
+}
+Expect 'boundary invoke the signature check' 'allowed' (SimBoundaryCtx 'lambda:InvokeFunction' $hookFn $null)
+Expect 'boundary invoke any other project function as a hook' 'implicitDeny' (SimBoundaryCtx 'lambda:InvokeFunction' $relayFn $null)
+Expect 'boundary create a network interface (Lambda itself)' 'allowed' (SimBoundaryCtx 'ec2:CreateNetworkInterface' '*' $null)
+Expect 'boundary create a network interface from function code' 'explicitDeny' (SimBoundaryCtx 'ec2:CreateNetworkInterface' '*' (Ctx 'lambda:SourceFunctionArn' 'string' "arn:aws:lambda:${Region}:${account}:function:$Project-db-migrate"))
+Expect 'boundary describe subnets from function code' 'explicitDeny' (SimBoundaryCtx 'ec2:DescribeSubnets' '*' (Ctx 'lambda:SourceFunctionArn' 'string' "arn:aws:lambda:${Region}:${account}:function:$Project-db-migrate"))
+Remove-Item $bndFile
+
+# Real requests, as an administrator: the repository policy refuses anyone
+# but the images role, before ECR even looks at the manifest.
+function Denied($cmd) {
+  $err = (& $cmd 2>&1 | Out-String)
+  if ($err -match 'explicit deny in a resource-based policy') { 'denied' } elseif ($LASTEXITCODE -eq 0) { 'allowed' } else { 'other error' }
+}
+Expect 'admin push an image to taskapp/api' 'denied' (Denied { aws ecr put-image --region $Region --repository-name "$Project/api" --image-tag guardrail-test --image-manifest '{"schemaVersion":2}' })
+Expect 'admin delete an image from taskapp/api' 'denied' (Denied { aws ecr batch-delete-image --region $Region --repository-name "$Project/api" --image-ids "imageDigest=sha256:$('0' * 64)" })

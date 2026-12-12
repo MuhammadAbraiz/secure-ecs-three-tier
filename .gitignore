@@ -26,6 +26,9 @@ evidence/raw/
 # Lambda packages built by archive_file
 .build/
 
-# The one tfvars file that belongs in git: which image digests run, and the
-# signing profile they must be signed by. No secrets, no domain.
+# The one tfvars file that belongs in git: which image digests run. No
+# secrets, no domain.
 !infra/app/release.auto.tfvars
+
+# Python bytecode from local test runs
+__pycache__/

@@ -1,0 +1,10 @@
+# The signature check's only dependency outside the Lambda runtime: the
+# cryptography library, for X.509 chains and ECDSA. Built for Lambda's arm64
+# Python 3.13 by scripts/build-signature-check.py. Hashes from PyPI.
+cryptography==51.0.1 \
+    --hash=sha256:ebbced27e4707c8871ba65533b3375a2686592f14a5e928d8006ecce8d548c95 \
+    --hash=sha256:ac0637b46738379d47752aba8beeb081fb5872e185616037a9879d5c3bf9d1cd
+cffi==2.1.1 \
+    --hash=sha256:f16c709686a78c727bbbf059f92b0bf41c6fc60deec706d2dc19f529175a6125
+pycparser==3.12 \
+    --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e
