@@ -8,6 +8,7 @@ folder and the article as it is.
 """
 
 import http.client
+import json
 import os
 import socket
 import ssl
@@ -97,15 +98,26 @@ if cert:
 
 # ---------- Responses and headers ----------
 status, h, body = https("/")
-check("app name answers (503 until step 5 deploys the app)", status == 503, f"got {status}")
+check("app name serves the web app", status == 200 and b"<title>" in body, f"got {status}")
+check("CSP allows the Cognito domain", COGNITO in h.get("content-security-policy", ""))
 check("HSTS header, 1 year", h.get("strict-transport-security", "").startswith("max-age=31536000"),
       h.get("strict-transport-security", "missing"))
 check("X-Content-Type-Options: nosniff", h.get("x-content-type-options") == "nosniff")
 check("X-Frame-Options: DENY", h.get("x-frame-options") == "DENY")
-check("no Server header", "server" not in h, h.get("server", ""))
+check("Server header has no version", h.get("server", "nginx") == "nginx", h.get("server", "none"))
 
-status, _, _ = https("/", host="not-this-app.example")
+status, h404, _ = https("/", host="not-this-app.example")
 check("other Host header gets 404", status == 404, f"got {status}")
+check("load balancer's own responses have no Server header", "server" not in h404, h404.get("server", ""))
+
+# ---------- The app behind it ----------
+status, _, body = https("/config.json")
+check("config.json exposes only the Cognito domain and client ID", status == 200 and sorted(json.loads(body)) == ["clientId", "cognitoDomain"])
+status, h, body = https("/api/tasks")
+check("API refuses a request with no token", status == 401 and h.get("www-authenticate") == "Bearer", f"got {status}")
+status, h, _ = https("/api/tasks", headers={"User-Agent": "taskapp-edge-test/1.0", "Authorization": "Bearer not.a.jwt"})
+check("API refuses a malformed token", status == 401, f"got {status}")
+check("API responses are never cached", h.get("cache-control") == "no-store")
 
 # ---------- WAF ----------
 attacks = {
