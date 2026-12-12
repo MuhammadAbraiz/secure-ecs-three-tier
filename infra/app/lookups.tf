@@ -71,3 +71,13 @@ data "aws_cognito_user_pool_client" "all" {
 data "aws_signer_signing_profile" "images" {
   name = var.signing_profile_name
 }
+
+# The database and its security group (infra/data).
+data "aws_db_instance" "main" {
+  db_instance_identifier = "${var.project}-db"
+}
+
+data "aws_security_group" "db" {
+  vpc_id = data.aws_vpc.main.id
+  name   = "${var.project}-db"
+}

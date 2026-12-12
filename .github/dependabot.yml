@@ -14,6 +14,7 @@ updates:
       - /bootstrap
       - /infra/network
       - /infra/identity
+      - /infra/data
       - /infra/edge
       - /infra/app
     schedule:
@@ -28,6 +29,12 @@ updates:
       default-days: 7
   - package-ecosystem: pip
     directory: /app/api
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+  - package-ecosystem: pip
+    directory: /infra/data/functions/db_migrate
     schedule:
       interval: weekly
     cooldown:

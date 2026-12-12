@@ -20,7 +20,7 @@ env:
   TF_VERSION: 1.17.2
   AWS_REGION: us-east-1
   # Applied in this order. A stack may read resources from the ones before it.
-  STACKS: infra/network infra/identity infra/edge infra/app
+  STACKS: infra/network infra/identity infra/data infra/edge infra/app
   TF_IN_AUTOMATION: "true"
   TF_INPUT: "false"
 
@@ -159,6 +159,19 @@ jobs:
           python -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install --quiet --require-hashes --no-deps -r requirements.txt -r requirements-dev.txt
           "$RUNNER_TEMP/venv/bin/python" -m pytest -q -p no:cacheprovider
+
+      # The migration function: roles, grants, row-level security and its
+      # append-only rule, against the same PostgreSQL, set up like RDS.
+      - name: pytest migration function (against PostgreSQL 17)
+        working-directory: infra/data/functions/db_migrate
+        env:
+          TEST_PG_HOST: localhost
+          TEST_PG_PASSWORD: ci-only
+        run: |
+          python -m venv "$RUNNER_TEMP/venv-migrate"
+          "$RUNNER_TEMP/venv-migrate/bin/pip" install --quiet --require-hashes --no-deps \
+            -r requirements.txt -r ../../../../app/api/requirements-dev.txt
+          "$RUNNER_TEMP/venv-migrate/bin/python" -m pytest -q -p no:cacheprovider
 
   # Same build, scan and smoke test as images.yml, without AWS and without push.
   image:
