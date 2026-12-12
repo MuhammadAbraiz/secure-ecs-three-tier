@@ -113,6 +113,39 @@ data "aws_iam_policy_document" "workload_boundary" {
     actions   = ["lambda:InvokeFunction"]
     resources = ["arn:${local.partition}:lambda:${var.region}:${local.account_id}:function:${var.project}-*"]
   }
+
+  # Step 6: the API signs in to PostgreSQL with IAM as taskapp_app, and as no
+  # other database user. The ARN holds the instance's resource ID (random),
+  # so the user name is the scope here; the task role names the instance.
+  statement {
+    sid       = "Step6ConnectAsAppUser"
+    actions   = ["rds-db:connect"]
+    resources = ["arn:${local.partition}:rds-db:${var.region}:${local.account_id}:dbuser:*/taskapp_app"]
+  }
+
+  # Step 6: the migration function reads the master password RDS keeps in
+  # Secrets Manager. RDS names these secrets rds!db-<id>.
+  statement {
+    sid       = "Step6ReadDbMasterSecret"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = ["arn:${local.partition}:secretsmanager:${var.region}:${local.account_id}:secret:rds!db-*"]
+  }
+
+  # Step 6: a function attached to the VPC manages its own network
+  # interfaces (the actions of AWSLambdaVPCAccessExecutionRole). The
+  # function's role scopes them to the project's subnets.
+  statement {
+    sid = "Step6LambdaVpcInterfaces"
+    actions = [
+      "ec2:CreateNetworkInterface",
+      "ec2:DeleteNetworkInterface",
+      "ec2:DescribeNetworkInterfaces",
+      "ec2:DescribeSubnets",
+      "ec2:AssignPrivateIpAddresses",
+      "ec2:UnassignPrivateIpAddresses",
+    ]
+    resources = ["*"]
+  }
 }
 
 resource "aws_iam_policy" "workload_boundary" {

@@ -143,4 +143,23 @@ Expect 'boundary ecr:BatchGetImage other repo' 'implicitDeny' (SimBoundary 'ecr:
 Expect 'boundary elb:ModifyRule another load balancer' 'implicitDeny' (SimBoundary 'elasticloadbalancing:ModifyRule' "arn:aws:elasticloadbalancing:${Region}:${account}:listener-rule/app/other/0123/0456/0789")
 Expect 'boundary lambda:InvokeFunction other function' 'implicitDeny' (SimBoundary 'lambda:InvokeFunction' "arn:aws:lambda:${Region}:${account}:function:other")
 Expect 'boundary kms:Decrypt any other key' 'implicitDeny' (SimBoundary 'kms:Decrypt' "arn:aws:kms:${Region}:${account}:key/1234abcd-12ab-34cd-56ef-1234567890ab")
+$dbUser = "arn:aws:rds-db:${Region}:${account}:dbuser:db-EXAMPLE"
+Expect 'boundary rds-db:connect as taskapp_app' 'allowed' (SimBoundary 'rds-db:connect' "$dbUser/taskapp_app")
+Expect 'boundary rds-db:connect as the master user' 'implicitDeny' (SimBoundary 'rds-db:connect' "$dbUser/taskapp_admin")
+Expect 'boundary read the RDS master secret' 'allowed' (SimBoundary 'secretsmanager:GetSecretValue' "arn:aws:secretsmanager:${Region}:${account}:secret:rds!db-0123-AbCdEf")
+Expect 'boundary read any other secret' 'implicitDeny' (SimBoundary 'secretsmanager:GetSecretValue' "arn:aws:secretsmanager:${Region}:${account}:secret:other-AbCdEf")
 Remove-Item $bndFile
+
+# 7. Step 6: the database. Public instances and passwords outside Secrets
+#    Manager are refused whatever the Terraform code says.
+$db = "arn:aws:rds:${Region}:${account}:db:$Project-db"
+$mm = 'rds:ManageMasterUserPassword'
+$keyArn = aws kms describe-key --key-id "alias/$Project" --region $Region --query KeyMetadata.Arn --output text
+Expect "$apply create database, private, password in Secrets Manager" 'allowed' (Sim $apply 'rds:CreateDBInstance' $db @((Ctx 'rds:PubliclyAccessible' 'boolean' 'false'), (Ctx $mm 'boolean' 'true')))
+Expect "$apply create database, publicly accessible" 'explicitDeny' (Sim $apply 'rds:CreateDBInstance' $db @((Ctx 'rds:PubliclyAccessible' 'boolean' 'true'), (Ctx $mm 'boolean' 'true')))
+Expect "$apply create database with a password I set" 'explicitDeny' (Sim $apply 'rds:CreateDBInstance' $db @((Ctx 'rds:PubliclyAccessible' 'boolean' 'false'), (Ctx $mm 'boolean' 'false')))
+Expect "$apply create database, password not managed (key absent)" 'explicitDeny' (Sim $apply 'rds:CreateDBInstance' $db (Ctx 'rds:PubliclyAccessible' 'boolean' 'false'))
+Expect "$apply switch the database to a password I set" 'explicitDeny' (Sim $apply 'rds:ModifyDBInstance' $db (Ctx $mm 'boolean' 'false'))
+Expect "$apply delete a database not named $Project-*" 'implicitDeny' (Sim $apply 'rds:DeleteDBInstance' "arn:aws:rds:${Region}:${account}:db:other" $null)
+Expect "$apply key grant for RDS" 'allowed' (Sim $apply 'kms:CreateGrant' $keyArn @((Ctx 'kms:ViaService' 'string' "rds.$Region.amazonaws.com"), (Ctx 'kms:GrantIsForAWSResource' 'boolean' 'true')))
+Expect "$apply key grant called directly" 'implicitDeny' (Sim $apply 'kms:CreateGrant' $keyArn (Ctx 'kms:GrantIsForAWSResource' 'boolean' 'false'))
