@@ -3,16 +3,6 @@
 # smallest that covers this app: a JSON API on PostgreSQL behind React.
 # Capacity: 25 + 2 + 700 + 200 + 200 = 1,127 WCUs, under the 1,500 included.
 
-locals {
-  managed_rule_groups = [
-    # Priority order: cheap reputation and rate checks first.
-    { priority = 0, name = "AWSManagedRulesAmazonIpReputationList" },
-    { priority = 2, name = "AWSManagedRulesCommonRuleSet" },
-    { priority = 3, name = "AWSManagedRulesKnownBadInputsRuleSet" },
-    { priority = 4, name = "AWSManagedRulesSQLiRuleSet" },
-  ]
-}
-
 resource "aws_wafv2_web_acl" "edge" {
   name        = "${var.project}-edge"
   description = "Protects the ${var.project} load balancer"
