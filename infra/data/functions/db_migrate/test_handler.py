@@ -71,6 +71,13 @@ def master(server):
         "DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'rds_iam') THEN CREATE ROLE rds_iam NOLOGIN; END IF; END $$",
         f"DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'master') THEN CREATE ROLE master LOGIN CREATEROLE CREATEDB PASSWORD '{MASTER_PASSWORD}'; END IF; END $$",
         "GRANT rds_iam TO master WITH ADMIN OPTION, INHERIT FALSE, SET FALSE",
+        # In CI the API tests run first on the same server and create the two
+        # roles as a superuser. On RDS the master creates them and so holds
+        # ADMIN on them; give it the same here.
+        "DO $$ DECLARE r text; BEGIN FOREACH r IN ARRAY ARRAY['taskapp_owner', 'taskapp_app'] LOOP"
+        " IF EXISTS (SELECT FROM pg_roles WHERE rolname = r) THEN"
+        " EXECUTE format('GRANT %I TO master WITH ADMIN OPTION, INHERIT FALSE, SET FALSE', r);"
+        " END IF; END LOOP; END $$",
         f"CREATE DATABASE {db} OWNER master",
     ):
         su.run(stmt)
