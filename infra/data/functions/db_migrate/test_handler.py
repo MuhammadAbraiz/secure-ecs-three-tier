@@ -215,6 +215,24 @@ def test_tls_checks_fail_cleanly_without_tls(master):
     con, _ = master
     handler.migrate(con, SQL)
     with pytest.raises(RuntimeError) as failed:
-        handler.verify(con, require_tls=True)
+        handler.verify(con, require_tls=True, plaintext_probe=lambda: False)
     assert "this session uses TLS 1.2 or later" in str(failed.value)
     assert "the server refuses connections without TLS" in str(failed.value)
+
+
+def test_plaintext_probe_reports_acceptance(server, master):
+    # The test server accepts connections without TLS: the probe must say
+    # so (here the server answers that the role doesn't exist).
+    _, db = master
+    assert handler.plaintext_refused(server["host"], server["port"], db) is False
+
+
+def test_plaintext_probe_recognises_the_rds_refusal(monkeypatch):
+    # What RDS answers with rds.force_ssl = 1 (pg_hba, before authentication).
+    def refuse(**_):
+        raise pg8000.native.DatabaseError({
+            "S": "FATAL", "C": "28000",
+            "M": 'no pg_hba.conf entry for host "10.20.10.5", user "taskapp_tls_probe", database "taskapp", no encryption',
+        })
+    monkeypatch.setattr(pg8000.native, "Connection", refuse)
+    assert handler.plaintext_refused("db.example.internal", 5432, "taskapp") is True
