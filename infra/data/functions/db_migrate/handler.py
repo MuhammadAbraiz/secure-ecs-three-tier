@@ -192,7 +192,9 @@ def plaintext_refused(host: str, port: int, database: str) -> bool:
     except pg8000.native.DatabaseError as error:
         detail = error.args[0] if error.args and isinstance(error.args[0], dict) else {}
         return detail.get("C") == "28000" and "no encryption" in detail.get("M", "")
-    except pg8000.native.InterfaceError:
+    except Exception:  # noqa: BLE001
+        # Anything else got past the TLS rule: a password request (pg8000
+        # fails on it without one), a timeout, a dropped connection.
         return False
     return False
 
