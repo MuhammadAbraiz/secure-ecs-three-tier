@@ -1,0 +1,25 @@
+﻿PASS  one VPC tagged for the project                             expected 1                got 1
+PASS  VPC DNS hostnames                                          expected True             got True
+PASS  six subnets                                                expected 6                got 6
+PASS  subnets in zones use1-az1, use1-az2                        expected use1-az1,use1-az2 got use1-az1,use1-az2
+PASS  no subnet assigns public IPs on launch                     expected 0                got 0
+PASS  private route table: no default route                      expected 0                got 0
+PASS  private route table: associated subnets                    expected 2                got 2
+PASS  isolated route table: no default route                     expected 0                got 0
+PASS  isolated route table: associated subnets                   expected 2                got 2
+PASS  isolated route table: local route only                     expected local            got local
+PASS  default security group: inbound rules                      expected 0                got 0
+PASS  default security group: outbound rules                     expected 0                got 0
+PASS  flow log status                                            expected ACTIVE           got ACTIVE
+PASS  flow log captures                                          expected ALL              got ALL
+PASS  flow log aggregation (seconds)                             expected 60               got 60
+PASS  flow log group retention (days)                            expected 30               got 30
+PASS  flow log group encrypted with KMS                          expected True             got True
+PASS  gateway endpoints                                          expected s3               got s3
+PASS  interface endpoints outside ecr, logs, secretsmanager      expected                  got 
+PASS  interface endpoints without private DNS                    expected 0                got 0
+PASS  interface endpoints with the default full-access policy    expected 0                got 0
+PASS  internet gateways                                          expected 1                got 1
+PASS  NAT gateways                                               expected 0                got 0
+PASS  isolated NACL inbound allows: port                         expected 5432             got 5432
+PASS  isolated NACL inbound allows: sources                      expected 10.20.10.0/24,10.20.11.0/24 got 10.20.10.0/24,10.20.11.0/24

@@ -1,0 +1,30 @@
+﻿PASS  http:// answers 301                                      got 301
+PASS  redirect goes to https:// on the same host and path      scheme https
+PASS  TLS 1.3 accepted                                         TLSv1.3 TLS_AES_128_GCM_SHA256
+PASS  TLS 1.2 accepted with forward secrecy (ECDHE)            TLSv1.2 ECDHE-ECDSA-AES128-GCM-SHA256
+PASS  TLS 1.1 refused by the server                            TLSV1_ALERT_PROTOCOL_VERSION
+PASS  TLS 1 refused by the server                              TLSV1_ALERT_PROTOCOL_VERSION
+PASS  certificate is for the app name only                     1 name(s)
+PASS  certificate issued by Amazon                             Amazon
+PASS  app name serves the web app                              got 200
+PASS  CSP allows the Cognito domain
+PASS  HSTS header, 1 year                                      max-age=31536000; includeSubDomains
+PASS  X-Content-Type-Options: nosniff
+PASS  X-Frame-Options: DENY
+PASS  Server header has no version                             nginx
+PASS  other Host header gets 404                               got 404
+PASS  load balancer's own responses have no Server header
+PASS  config.json exposes only the Cognito domain and client ID
+PASS  API refuses a request with no token                      got 401
+PASS  API refuses a malformed token                            got 401
+PASS  API responses are never cached
+PASS  SQL injection in the query string is blocked             got 403
+PASS  XSS in the query string is blocked                       got 403
+PASS  Log4j lookup in User-Agent is blocked                    got 403
+PASS  request with no User-Agent is blocked                    got 403
+PASS  path traversal is refused at the edge                    got 400
+PASS  sign-in page opens for the app's redirect URI            got 302
+PASS  sign-in refuses any other redirect URI                   got 302
+PASS  implicit flow (tokens in the URL) is refused             got 302
+
+28 passed, 0 failed

@@ -42,7 +42,15 @@ Expect 'flow log group retention (days)' 30 $lg.retentionInDays
 Expect 'flow log group encrypted with KMS' 'True' ([bool]$lg.kmsKeyId)
 
 $ep = (Get-AwsJson ec2 describe-vpc-endpoints --filters "Name=vpc-id,Values=$vpcId").VpcEndpoints
-Expect 'VPC endpoints' 'Gateway:s3' ((@($ep | % { "$($_.VpcEndpointType):$($_.ServiceName.Split('.')[-1])" })) -join ',')
+Expect 'gateway endpoints' 's3' ((@($ep | ? VpcEndpointType -eq 'Gateway' | % { $_.ServiceName.Split('.')[-1] })) -join ',')
+# Interface endpoints come and go with the app and data stacks. Whatever is
+# up must be one of these, with private DNS and its own (not the default
+# full-access) policy.
+$iface = @($ep | ? VpcEndpointType -eq 'Interface')
+$allowedIface = 'ecr.api', 'ecr.dkr', 'logs', 'secretsmanager'
+Expect 'interface endpoints outside ecr, logs, secretsmanager' '' ((@($iface | % { $_.ServiceName -replace '^com\.amazonaws\.[^.]+\.', '' } | ? { $_ -notin $allowedIface })) -join ',')
+Expect 'interface endpoints without private DNS' 0 @($iface | ? { -not $_.PrivateDnsEnabled }).Count
+Expect 'interface endpoints with the default full-access policy' 0 @($iface | ? { $_.PolicyDocument -match '"Action"\s*:\s*"\*"' }).Count
 $igw = (Get-AwsJson ec2 describe-internet-gateways --filters "Name=attachment.vpc-id,Values=$vpcId").InternetGateways
 Expect 'internet gateways' 1 @($igw).Count
 Expect 'NAT gateways' 0 @((Get-AwsJson ec2 describe-nat-gateways --filter "Name=vpc-id,Values=$vpcId" "Name=state,Values=available,pending").NatGateways).Count
