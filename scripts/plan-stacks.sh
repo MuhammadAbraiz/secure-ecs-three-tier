@@ -64,6 +64,12 @@ for stack in $STACKS; do
 
   echo "::group::${stack}"
 
+  # A stack that packages code with dependencies builds it into .build/
+  # first (infra/data/build.sh); .build/ then travels with the plan.
+  if [ -f "$stack/build.sh" ]; then
+    bash "$stack/build.sh"
+  fi
+
   terraform -chdir="$stack" init -no-color -lockfile=readonly \
     -backend-config="bucket=${STATE_BUCKET}" \
     -backend-config="kms_key_id=${KMS_KEY_ARN}" > /dev/null

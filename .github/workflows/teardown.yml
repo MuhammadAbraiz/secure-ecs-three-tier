@@ -24,7 +24,7 @@ env:
   TF_VERSION: 1.17.2
   AWS_REGION: us-east-1
   # The stacks billed by the hour, app before edge (it routes through it).
-  STACKS: infra/app infra/edge
+  STACKS: infra/app infra/edge infra/data
   PLAN_DESTROY: "true"
   TF_IN_AUTOMATION: "true"
   TF_INPUT: "false"

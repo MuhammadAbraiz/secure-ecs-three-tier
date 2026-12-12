@@ -56,7 +56,8 @@ resource "aws_vpc_security_group_ingress_rule" "tasks_from_alb" {
 }
 
 # Tasks -> interface endpoints and S3 (image layers, the JWKS copy). Nothing
-# else: no internet, no other subnets. Step 6 adds the API's database rule.
+# else: no internet, no other subnets. The API also reaches the database
+# (rules below the endpoints).
 resource "aws_vpc_security_group_egress_rule" "tasks_to_endpoints" {
   for_each                     = local.tasks
   security_group_id            = each.value.sg
@@ -142,4 +143,25 @@ resource "aws_vpc_endpoint" "interface" {
   private_dns_enabled = true
   policy              = data.aws_iam_policy_document.endpoint[each.key].json
   tags                = { Name = "${var.project}-${each.key}", Purpose = each.value.purpose }
+}
+
+# ---------- API tasks -> database (infra/data) ----------
+# Both sides of the rule live here, next to the API's group: the data stack
+# doesn't need to know the API exists.
+resource "aws_vpc_security_group_egress_rule" "api_to_db" {
+  security_group_id            = aws_security_group.api.id
+  description                  = "PostgreSQL"
+  ip_protocol                  = "tcp"
+  from_port                    = 5432
+  to_port                      = 5432
+  referenced_security_group_id = data.aws_security_group.db.id
+}
+
+resource "aws_vpc_security_group_ingress_rule" "db_from_api" {
+  security_group_id            = data.aws_security_group.db.id
+  description                  = "PostgreSQL from the API tasks"
+  ip_protocol                  = "tcp"
+  from_port                    = 5432
+  to_port                      = 5432
+  referenced_security_group_id = aws_security_group.api.id
 }

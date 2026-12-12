@@ -70,7 +70,7 @@ resource "aws_iam_role_policy" "execution" {
 # The web container calls nothing in AWS, so it gets no task role at all.
 resource "aws_iam_role" "api_task" {
   name                 = "${var.project}-api-task"
-  description          = "The API container: reads the Cognito JWKS copy"
+  description          = "The API container: reads the Cognito JWKS copy, signs in to the database"
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_trust.json
   permissions_boundary = var.workload_boundary_arn
 }
@@ -80,6 +80,13 @@ data "aws_iam_policy_document" "api_task" {
     sid       = "ReadJwks"
     actions   = ["s3:GetObject"]
     resources = ["arn:aws:s3:::${local.jwks_bucket}/jwks.json"]
+  }
+
+  # IAM database authentication: this database, this database user only.
+  statement {
+    sid       = "ConnectAsAppUser"
+    actions   = ["rds-db:connect"]
+    resources = ["arn:aws:rds-db:${var.region}:${local.account_id}:dbuser:${data.aws_db_instance.main.resource_id}/taskapp_app"]
   }
 }
 

@@ -3,11 +3,13 @@
 # Graviton (ARM64), in private subnets with no public IP.
 
 locals {
-  # The step 6 database isn't built yet. The API starts without it (/healthz
-  # never touches the database); /api/* answers 5xx until step 6 sets these.
+  # The database from infra/data. No password anywhere: the API signs in as
+  # taskapp_app with a 15-minute IAM token and verifies the server's
+  # certificate and host name (verify-full).
   db_env = {
-    DB_HOST    = "db.not-deployed.invalid"
-    DB_NAME    = "taskapp"
+    DB_HOST    = data.aws_db_instance.main.address
+    DB_PORT    = tostring(data.aws_db_instance.main.port)
+    DB_NAME    = data.aws_db_instance.main.db_name
     DB_USER    = "taskapp_app"
     DB_AUTH    = "iam"
     DB_SSLMODE = "verify-full"
