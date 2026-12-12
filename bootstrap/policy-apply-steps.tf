@@ -343,3 +343,136 @@ resource "aws_iam_role_policy_attachment" "apply_step5" {
   role       = aws_iam_role.apply.name
   policy_arn = aws_iam_policy.apply_step5.arn
 }
+
+data "aws_iam_policy_document" "apply_step6" {
+  # ---------- Step 6: PostgreSQL on RDS ----------
+  # Every RDS resource the pipeline makes is named taskapp-*. CreateDBInstance
+  # is also checked against the option group it uses (the engine default).
+  statement {
+    sid = "Step6ProjectDatabases"
+    actions = [
+      "rds:CreateDBInstance",
+      "rds:ModifyDBInstance",
+      "rds:DeleteDBInstance",
+      "rds:RebootDBInstance",
+      "rds:CreateDBSubnetGroup",
+      "rds:ModifyDBSubnetGroup",
+      "rds:DeleteDBSubnetGroup",
+      "rds:CreateDBParameterGroup",
+      "rds:ModifyDBParameterGroup",
+      "rds:ResetDBParameterGroup",
+      "rds:DeleteDBParameterGroup",
+      "rds:AddTagsToResource",
+      "rds:RemoveTagsFromResource",
+    ]
+    resources = [
+      "arn:${local.partition}:rds:${var.region}:${local.account_id}:db:${var.project}-*",
+      "arn:${local.partition}:rds:${var.region}:${local.account_id}:subgrp:${var.project}-*",
+      "arn:${local.partition}:rds:${var.region}:${local.account_id}:pg:${var.project}-*",
+      "arn:${local.partition}:rds:${var.region}:${local.account_id}:og:default:postgres-*",
+    ]
+  }
+
+  # No database reachable from the internet. ModifyDBInstance has no such
+  # condition key; there the isolated subnets (no internet route) hold.
+  statement {
+    sid       = "Step6NoPublicDatabases"
+    effect    = "Deny"
+    actions   = ["rds:CreateDBInstance"]
+    resources = ["*"]
+    condition {
+      test     = "Bool"
+      variable = "rds:PubliclyAccessible"
+      values   = ["true"]
+    }
+  }
+
+  # The master password lives only in Secrets Manager, managed and rotated
+  # by RDS. Never a password in the Terraform state.
+  statement {
+    sid       = "Step6MasterPasswordManagedByRds"
+    effect    = "Deny"
+    actions   = ["rds:CreateDBInstance", "rds:ModifyDBInstance"]
+    resources = ["*"]
+    condition {
+      test     = "Bool"
+      variable = "rds:ManageMasterUserPassword"
+      values   = ["false"]
+    }
+  }
+
+  statement {
+    sid       = "Step6MasterPasswordRequiredOnCreate"
+    effect    = "Deny"
+    actions   = ["rds:CreateDBInstance"]
+    resources = ["*"]
+    condition {
+      test     = "Null"
+      variable = "rds:ManageMasterUserPassword"
+      values   = ["true"]
+    }
+  }
+
+  # What RDS needs from the caller to create that secret with the project
+  # key (Amazon RDS User Guide, "Password management with Secrets Manager").
+  statement {
+    sid       = "Step6DbMasterSecrets"
+    actions   = ["secretsmanager:CreateSecret", "secretsmanager:TagResource"]
+    resources = ["arn:${local.partition}:secretsmanager:${var.region}:${local.account_id}:secret:rds!db-*"]
+  }
+
+  # RDS and Secrets Manager keep grants on the project key for the volume,
+  # Performance Insights and the secret. Only for AWS resources, only
+  # through those two services.
+  statement {
+    sid       = "Step6KeyGrantsForRds"
+    actions   = ["kms:CreateGrant"]
+    resources = [aws_kms_key.main.arn]
+    condition {
+      test     = "StringEquals"
+      variable = "kms:ViaService"
+      values   = ["rds.${var.region}.amazonaws.com", "secretsmanager.${var.region}.amazonaws.com"]
+    }
+    condition {
+      test     = "Bool"
+      variable = "kms:GrantIsForAWSResource"
+      values   = ["true"]
+    }
+  }
+
+  # The log group RDS exports PostgreSQL logs to, created first so it is
+  # encrypted with the project key and expires.
+  statement {
+    sid = "Step6DatabaseLogGroup"
+    actions = [
+      "logs:CreateLogGroup",
+      "logs:DeleteLogGroup",
+      "logs:PutRetentionPolicy",
+      "logs:DeleteRetentionPolicy",
+      "logs:AssociateKmsKey",
+      "logs:DisassociateKmsKey",
+      "logs:TagResource",
+      "logs:UntagResource",
+      "logs:ListTagsForResource",
+    ]
+    resources = ["arn:${local.partition}:logs:${var.region}:${local.account_id}:log-group:/aws/rds/instance/${var.project}-*"]
+  }
+
+  # Terraform runs the migration function during apply.
+  statement {
+    sid       = "Step6RunMigrations"
+    actions   = ["lambda:InvokeFunction"]
+    resources = ["arn:${local.partition}:lambda:${var.region}:${local.account_id}:function:${var.project}-db-migrate"]
+  }
+}
+
+resource "aws_iam_policy" "apply_step6" {
+  name        = "${var.project}-apply-step6"
+  description = "Apply role permissions for step 6 (database)"
+  policy      = data.aws_iam_policy_document.apply_step6.json
+}
+
+resource "aws_iam_role_policy_attachment" "apply_step6" {
+  role       = aws_iam_role.apply.name
+  policy_arn = aws_iam_policy.apply_step6.arn
+}
