@@ -3,6 +3,9 @@
 # rule yet: with no targets the load balancer has nowhere to send traffic.
 # Step 5 adds egress to the app tasks' security group only.
 resource "aws_security_group" "alb" {
+  # Once the group exists, plans show its live rules on the group too, so
+  # the port 80 decision is recorded here as well as on the rule.
+  #checkov:skip=CKV_AWS_260:Port 80 only answers with a 301 to HTTPS (aws_lb_listener.http). Closing it would make typed http:// links fail instead of upgrading.
   name        = "${var.project}-alb"
   description = "Public load balancer: HTTPS in, and HTTP in only to redirect"
   vpc_id      = data.aws_vpc.main.id
