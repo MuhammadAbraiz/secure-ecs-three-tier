@@ -30,6 +30,7 @@ resource "aws_vpc_security_group_ingress_rule" "alb_http" {
 
 # ---------- Load balancer ----------
 resource "aws_lb" "edge" {
+  #checkov:skip=CKV2_AWS_76:Log4j is covered by AWSManagedRulesKnownBadInputsRuleSet in waf.tf. This check also demands AWSManagedRulesAnonymousIpList, which blocks VPN, Tor and hosting-provider IPs, so readers on a VPN could not use the demo. MFA and the per-IP rate limit cover abuse.
   #checkov:skip=CKV_AWS_150:Deletion protection would block the nightly teardown that keeps this project cheap. The pipeline is the only writer, and every apply is reviewed.
   name               = "${var.project}-edge"
   load_balancer_type = "application"
