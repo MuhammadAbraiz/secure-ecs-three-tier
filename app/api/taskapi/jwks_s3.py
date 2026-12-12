@@ -21,6 +21,11 @@ DEFAULT_LIFESPAN = 300
 # Reads (including failed ones) happen at most this often, so a flood of
 # tokens with random kids can't become a flood of S3 requests.
 MIN_REFRESH_INTERVAL = 30
+# If S3 stays unreachable, the last good keys are trusted for this long after
+# they were loaded, then dropped: every request fails until a read succeeds.
+# Long enough to ride out a short outage, short enough that a key Cognito has
+# retired stops working the same day.
+MAX_STALE = 2 * 3600
 MAX_JWKS_BYTES = 64 * 1024
 
 
@@ -30,9 +35,11 @@ class S3JwksClient:
         fetch: Callable[[], bytes],
         lifespan: int = DEFAULT_LIFESPAN,
         clock: Callable[[], float] = time.monotonic,
+        max_stale: int = MAX_STALE,
     ):
         self._fetch = fetch
         self._lifespan = lifespan
+        self._max_stale = max_stale
         self._clock = clock
         self._lock = threading.Lock()
         self._keys: dict[str, jwt.PyJWK] = {}
@@ -85,6 +92,11 @@ class S3JwksClient:
                     # Keep the last good keys if S3 is briefly unreachable.
                     if not self._keys:
                         raise jwt.PyJWKClientError("could not load signing keys") from exc
+            if self._loaded_at is None or now - self._loaded_at > self._max_stale:
+                # Too old to trust: forget them, so nothing verifies until a
+                # fresh read succeeds.
+                self._keys = {}
+                raise jwt.PyJWKClientError("signing keys are too old and could not be refreshed")
             key = self._keys.get(kid)
         if key is None:
             raise jwt.PyJWKClientError("unknown kid")

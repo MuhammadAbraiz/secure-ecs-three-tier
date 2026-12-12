@@ -6,7 +6,7 @@ import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from taskapi.jwks_s3 import MIN_REFRESH_INTERVAL, S3JwksClient
+from taskapi.jwks_s3 import MAX_STALE, MIN_REFRESH_INTERVAL, S3JwksClient
 
 
 def _rsa_jwk(kid):
@@ -90,6 +90,26 @@ def test_keeps_last_good_keys_when_s3_fails():
     fetch.fail = True
     clock.now += 120
     assert client.get_signing_key_from_jwt(_token(private, "k1"))
+
+
+def test_drops_last_good_keys_once_they_are_too_old():
+    private, public = _rsa_jwk("k1")
+    fetch, clock = Fetcher(public), Clock()
+    client = S3JwksClient(fetch, clock=clock)
+    client.get_signing_key_from_jwt(_token(private, "k1"))
+    fetch.fail = True
+    clock.now += MAX_STALE - 60
+    client.get_signing_key_from_jwt(_token(private, "k1"))  # still within the limit
+    clock.now += 120
+    with pytest.raises(jwt.PyJWKClientError, match="too old"):
+        client.get_signing_key_from_jwt(_token(private, "k1"))
+    # Forgotten, not just refused once: the next request fails too, until S3 answers.
+    clock.now += MIN_REFRESH_INTERVAL + 1
+    with pytest.raises(jwt.PyJWKClientError):
+        client.get_signing_key_from_jwt(_token(private, "k1"))
+    fetch.fail = False
+    clock.now += MIN_REFRESH_INTERVAL + 1
+    client.get_signing_key_from_jwt(_token(private, "k1"))
 
 
 def test_fails_closed_when_nothing_was_ever_loaded():
