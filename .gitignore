@@ -22,3 +22,6 @@ summary.md
 
 # Unredacted evidence (account IDs, ARNs). Redacted copies go in evidence/.
 evidence/raw/
+
+# Lambda packages built by archive_file
+.build/

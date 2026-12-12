@@ -32,3 +32,13 @@ variable "app_subdomain" {
   type        = string
   default     = "app"
 }
+
+variable "kms_key_arn" {
+  description = "Project key from bootstrap, for log groups"
+  type        = string
+}
+
+variable "workload_boundary_arn" {
+  description = "Permissions boundary from bootstrap, required on every role"
+  type        = string
+}
