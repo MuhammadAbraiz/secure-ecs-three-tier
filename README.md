@@ -20,8 +20,8 @@ command and screenshot, so you can follow along in your own AWS account.
 | 2 | Pipeline: PR plans, approved apply of the reviewed plan | Done |
 | 3 | App and container images: test, build, scan, sign, push | Done |
 | 4 | ALB with HTTPS, WAF, Cognito sign-in | Done |
-| 5 | ECS services, blue/green deploys, signature check before start | Next |
-| 6 | RDS PostgreSQL with IAM auth and row-level security, private S3 | |
+| 5 | ECS services, blue/green deploys, signature check before start | Done |
+| 6 | RDS PostgreSQL with IAM auth and row-level security, private S3 | Next |
 | 7 | Logs, alarms, CloudTrail, GuardDuty, and the attack articles | |
 
 ## Layout
@@ -33,6 +33,7 @@ bootstrap/        Applied once from a laptop: state bucket, KMS key, GitHub OIDC
 infra/network/    VPC, subnets, routes, NACLs, S3 gateway endpoint, flow logs
 infra/identity/   App certificate and Cognito user pool (stays up, free)
 infra/edge/       Load balancer, WAF, app DNS record (torn down when idle)
+infra/app/        ECS cluster, services, endpoints, signature check (torn down when idle)
 app/api/          FastAPI service: Cognito token checks, row-level security
 app/web/          React app on unprivileged nginx, sign-in with PKCE
 .github/          PR, deploy, teardown and image workflows, Dependabot
@@ -112,6 +113,26 @@ docs/             Engineering rules every change follows
 - **The domain never appears in the repo or the public PR comments.** The
   pipeline reads it from the hosted zone, masks it in the logs and strips it
   from the plan summary.
+## Security decisions in step 5
+
+- **Nothing unsigned starts.** Before ECS launches any task, a Lambda hook
+  checks every image: from this account's `taskapp/` repositories, pinned by
+  digest, with a COMPLETE signature from the project's Signer profile. Any
+  other answer, or any error in the check, stops the deployment and ECS rolls
+  back. The first two deploys proved it: the check couldn't run and nothing
+  started (`evidence/step5-deploy.txt`).
+- **What runs is chosen in a reviewed file.** `infra/app/release.auto.tfvars`
+  pins both images by digest; changing it is a PR.
+- **No internet from the app subnets.** Tasks reach ECR and CloudWatch Logs
+  through interface endpoints whose policies allow only the calls the tasks
+  make, by this account, on this account's resources. Cognito's signing keys
+  come through a relay: a Lambda outside the VPC copies them to a bucket only
+  it can write, and the API reads them through the S3 gateway endpoint.
+- **Containers are boxed in.** Read-only root filesystem, numeric non-root
+  users, every capability dropped, no privileged mode (the deploy role is
+  denied registering one), ARM64 on Fargate Spot, no public IP.
+- **Roles get only inline policies written here.** Each carries the
+  boundary; the deploy role is denied attaching managed policies.
 ## Checks
 
 ```powershell
@@ -119,7 +140,7 @@ docs/             Engineering rules every change follows
 ./scripts/test-guardrails.ps1     # 65 allow/deny tests against the live account
 ./scripts/test-network.ps1        # 22 checks on the deployed VPC
 python scripts/test-edge.py <app-host> <cognito-domain> <client-id>
-                                  # 22 checks on the live edge from outside
+                                  # 28 checks on the live edge and app from outside
 ```
 
 Every pull request also runs `terraform fmt` and `validate`, Checkov on the
@@ -152,4 +173,6 @@ About USD 2 a month for the bootstrap (mostly the KMS key and the hosted zone),
 a few cents a day for VPC flow logs, and USD 0.02 for each image ECR signs.
 The edge (load balancer, its public IPs and WAF) costs about USD 1 a day while
 it's up, so I run the `teardown` workflow when I stop and `deploy` to bring it
-back. Cognito is free up to 10,000 monthly users. Fargate and RDS come next.
+back. With the app up too (two Spot tasks and three interface endpoints) the
+total is about USD 2.50 a day, so `teardown` removes the app and the edge
+together. Cognito is free up to 10,000 monthly users. RDS comes next.

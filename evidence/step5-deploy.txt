@@ -1,0 +1,13 @@
+# ECS services after the third deploy
+
+web	1	1	COMPLETED	None	FARGATE_SPOT
+api	1	1	COMPLETED	None	FARGATE_SPOT
+
+# Every decision the PRE_SCALE_UP signature check logged, oldest first
+
+2026-12-12T12:33:07Z {"reason": "check could not run: An error occurred (AccessDeniedException) when calling the DescribeServiceRevisions operation: User: arn:aws:sts::111122223333:assumed-role/taskapp-signature-check/taskapp-signature-check is not authorized to perform: ecs:DescribeServiceRevisions on resource: arn:aws:ecs:us-east-1:111122223333:service/taskapp/web because no identity-based policy allows the ecs:DescribeServiceRevisions action", "result": "FAILED"}
+2026-12-12T12:33:11Z {"reason": "check could not run: An error occurred (AccessDeniedException) when calling the DescribeServiceRevisions operation: User: arn:aws:sts::111122223333:assumed-role/taskapp-signature-check/taskapp-signature-check is not authorized to perform: ecs:DescribeServiceRevisions on resource: arn:aws:ecs:us-east-1:111122223333:service/taskapp/api because no identity-based policy allows the ecs:DescribeServiceRevisions action", "result": "FAILED"}
+2026-12-12T12:45:08Z {"reason": "check could not run: An error occurred (AccessDeniedException) when calling the DescribeServiceRevisions operation: User: arn:aws:sts::111122223333:assumed-role/taskapp-signature-check/taskapp-signature-check is not authorized to perform: ecs:DescribeServiceRevisions on resource: arn:aws:ecs:us-east-1:111122223333:service/taskapp/web because no identity-based policy allows the ecs:DescribeServiceRevisions action", "result": "FAILED"}
+2026-12-12T12:45:12Z {"reason": "check could not run: service revision lists no container images", "result": "FAILED"}
+2026-12-12T12:57:59Z {"images": ["sha256:b1731e6f97e4a5e8175b3568c215ad1421c89544154f3b2c3ad028c37a8ed7da"], "result": "SUCCEEDED", "revision": "arn:aws:ecs:us-east-1:111122223333:service-revision/taskapp/web/<id>"}
+2026-12-12T12:58:04Z {"images": ["sha256:febd6ef6272a45142ca433e39a6fb5fa862ba9d3de52e1bbab2554735ba371a4"], "result": "SUCCEEDED", "revision": "arn:aws:ecs:us-east-1:111122223333:service-revision/taskapp/api/<id>"}
