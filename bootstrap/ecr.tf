@@ -48,3 +48,48 @@ resource "aws_ecr_lifecycle_policy" "app" {
     ]
   })
 }
+
+# Only the images role may push or delete. ECR managed signing signs with the
+# pusher's identity, so this is what makes a valid signature mean "pushed by
+# the images job on main", and not just "pushed by someone in the account".
+# AWS services and service-linked roles acting for the account (lifecycle
+# expiry, signing) are not affected.
+data "aws_iam_policy_document" "ecr_push_only_from_images" {
+  statement {
+    sid    = "OnlyTheImagesRoleWrites"
+    effect = "Deny"
+    principals {
+      type        = "AWS"
+      identifiers = ["*"]
+    }
+    actions = [
+      "ecr:InitiateLayerUpload",
+      "ecr:UploadLayerPart",
+      "ecr:CompleteLayerUpload",
+      "ecr:PutImage",
+      "ecr:BatchDeleteImage",
+      "ecr:PutImageTagMutability",
+    ]
+    # Service-linked roles too: if ECR ever writes the signature artifact
+    # through one, signing must keep working.
+    condition {
+      test     = "ArnNotLike"
+      variable = "aws:PrincipalArn"
+      values = [
+        aws_iam_role.images.arn,
+        "arn:${local.partition}:iam::${local.account_id}:role/aws-service-role/*",
+      ]
+    }
+    condition {
+      test     = "Bool"
+      variable = "aws:PrincipalIsAWSService"
+      values   = ["false"]
+    }
+  }
+}
+
+resource "aws_ecr_repository_policy" "app" {
+  for_each   = aws_ecr_repository.app
+  repository = each.value.name
+  policy     = data.aws_iam_policy_document.ecr_push_only_from_images.json
+}
