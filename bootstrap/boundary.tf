@@ -132,18 +132,32 @@ data "aws_iam_policy_document" "workload_boundary" {
   }
 
   # Step 6: a function attached to the VPC manages its own network
-  # interfaces (the actions of AWSLambdaVPCAccessExecutionRole). The
-  # function's role scopes them to the project's subnets.
+  # interfaces (the actions of AWSLambdaVPCAccessExecutionRole), in this
+  # account and region. The function's role names the subnets and group.
   statement {
-    sid = "Step6LambdaVpcInterfaces"
+    sid     = "Step6LambdaCreateInterfaces"
+    actions = ["ec2:CreateNetworkInterface"]
+    resources = [
+      "arn:${local.partition}:ec2:${var.region}:${local.account_id}:network-interface/*",
+      "arn:${local.partition}:ec2:${var.region}:${local.account_id}:subnet/*",
+      "arn:${local.partition}:ec2:${var.region}:${local.account_id}:security-group/*",
+    ]
+  }
+
+  statement {
+    sid = "Step6LambdaManageInterfaces"
     actions = [
-      "ec2:CreateNetworkInterface",
       "ec2:DeleteNetworkInterface",
-      "ec2:DescribeNetworkInterfaces",
-      "ec2:DescribeSubnets",
       "ec2:AssignPrivateIpAddresses",
       "ec2:UnassignPrivateIpAddresses",
     ]
+    resources = ["arn:${local.partition}:ec2:${var.region}:${local.account_id}:network-interface/*"]
+  }
+
+  # Describe calls support no resource-level permissions.
+  statement {
+    sid       = "Step6LambdaDescribeNetwork"
+    actions   = ["ec2:DescribeNetworkInterfaces", "ec2:DescribeSubnets"]
     resources = ["*"]
   }
 }
