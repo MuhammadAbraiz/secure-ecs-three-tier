@@ -173,6 +173,13 @@ jobs:
             -r requirements.txt -r ../../../../app/api/requirements-dev.txt
           "$RUNNER_TEMP/venv-migrate/bin/python" -m pytest -q -p no:cacheprovider
 
+      # The PRE_SCALE_UP signature check, with ECS and ECR stubbed. Uses the
+      # API's hash-locked boto3; no AWS calls.
+      - name: pytest signature check
+        working-directory: infra/app/functions/signature_check
+        run: |
+          "$RUNNER_TEMP/venv/bin/python" -m pytest -q -p no:cacheprovider
+
   # Same build, scan and smoke test as images.yml, without AWS and without push.
   image:
     name: image (${{ matrix.app }})
