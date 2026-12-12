@@ -8,13 +8,29 @@ folder and the article as it is.
 """
 
 import http.client
+import os
 import socket
 import ssl
 import sys
 import urllib.parse
+import warnings
+
+# The test offers TLS 1.0 and 1.1 on purpose, to see the server refuse them.
+warnings.filterwarnings("ignore", category=DeprecationWarning, module=__name__)
 
 APP, COGNITO, CLIENT_ID = sys.argv[1], sys.argv[2], sys.argv[3]
 results = []
+
+# Optional: EDGE_TEST_IP pins the app name to an address, for when a local
+# resolver still caches the name as missing. TLS still checks the name.
+_pinned_ip = os.environ.get("EDGE_TEST_IP")
+if _pinned_ip:
+    _getaddrinfo = socket.getaddrinfo
+
+    def _pinned(host, *args, **kwargs):
+        return _getaddrinfo(_pinned_ip if host == APP else host, *args, **kwargs)
+
+    socket.getaddrinfo = _pinned
 
 
 def check(name, ok, detail=""):
@@ -96,12 +112,16 @@ attacks = {
     "SQL injection in the query string is blocked": ("/api/tasks?id=" + urllib.parse.quote("1' OR '1'='1"), None),
     "XSS in the query string is blocked": ("/?q=" + urllib.parse.quote("<script>alert(1)</script>"), None),
     "Log4j lookup in User-Agent is blocked": ("/", {"User-Agent": "${jndi:ldap://attacker.example/a}"}),
-    "path traversal is blocked": ("/static/..%2f..%2f..%2fetc%2fpasswd", None),
     "request with no User-Agent is blocked": ("/", {"Accept": "*/*"}),
 }
 for name, (path, headers) in attacks.items():
     status, _, _ = https(path, headers=headers)
     check(name, status == 403, f"got {status}")
+
+# Encoded traversal is refused before it reaches anything: the load balancer
+# answers 400 for it, or WAF 403 if it gets that far.
+status, _, _ = https("/static/..%2f..%2f..%2fetc%2fpasswd")
+check("path traversal is refused at the edge", status in (400, 403), f"got {status}")
 
 # ---------- Cognito hosted sign-in ----------
 redirect = f"https://{APP}/"
