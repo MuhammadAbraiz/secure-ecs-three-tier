@@ -458,11 +458,15 @@ data "aws_iam_policy_document" "apply_step6" {
     resources = ["arn:${local.partition}:logs:${var.region}:${local.account_id}:log-group:/aws/rds/instance/${var.project}-*"]
   }
 
-  # Terraform runs the migration function during apply.
+  # Terraform runs the migration function during apply. It invokes the
+  # qualified ARN (...:function:taskapp-db-migrate:$LATEST), so both forms.
   statement {
-    sid       = "Step6RunMigrations"
-    actions   = ["lambda:InvokeFunction"]
-    resources = ["arn:${local.partition}:lambda:${var.region}:${local.account_id}:function:${var.project}-db-migrate"]
+    sid     = "Step6RunMigrations"
+    actions = ["lambda:InvokeFunction"]
+    resources = [
+      "arn:${local.partition}:lambda:${var.region}:${local.account_id}:function:${var.project}-db-migrate",
+      "arn:${local.partition}:lambda:${var.region}:${local.account_id}:function:${var.project}-db-migrate:*",
+    ]
   }
 }
 
