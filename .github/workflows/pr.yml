@@ -70,7 +70,11 @@ jobs:
     name: plan + scan plan
     needs: checks
     # GitHub gives fork PRs no OIDC token anyway. This makes the rule explicit.
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    # Dependabot PRs get no AWS access either: their dependency changes are
+    # untrusted until reviewed. Main still runs plan + Checkov before apply.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-24.04
     # contents: read to check out; id-token: write to sign in to AWS with OIDC.
     permissions:
