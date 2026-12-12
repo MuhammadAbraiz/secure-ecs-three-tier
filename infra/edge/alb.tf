@@ -77,8 +77,8 @@ resource "aws_lb_listener" "https" {
   routing_http_response_x_content_type_options_header_value    = "nosniff"
   routing_http_response_x_frame_options_header_value           = "DENY"
 
-  # Anything not addressed to the app's name (scanners hitting the IP or
-  # the AWS DNS name) gets a plain 404.
+  # Anything infra/app doesn't route (scanners hitting the IP or the AWS DNS
+  # name, or the app's name while the app is torn down) gets a plain 404.
   default_action {
     type = "fixed-response"
     fixed_response {
@@ -89,26 +89,7 @@ resource "aws_lb_listener" "https" {
   }
 }
 
-# Step 5 turns this into a forward to the app tasks.
-resource "aws_lb_listener_rule" "app" {
-  listener_arn = aws_lb_listener.https.arn
-  priority     = 10
-
-  condition {
-    host_header {
-      values = [local.app_fqdn]
-    }
-  }
-
-  action {
-    type = "fixed-response"
-    fixed_response {
-      content_type = "text/plain"
-      status_code  = "503"
-      message_body = "The app is not deployed yet."
-    }
-  }
-}
+# Routing for the app's name lives in infra/app (blue/green listener rules).
 
 resource "aws_lb_listener" "http" {
   load_balancer_arn = aws_lb.edge.arn

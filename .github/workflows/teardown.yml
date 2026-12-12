@@ -23,8 +23,8 @@ concurrency:
 env:
   TF_VERSION: 1.17.2
   AWS_REGION: us-east-1
-  # Only the edge. Nothing else here is billed by the hour.
-  STACKS: infra/edge
+  # The stacks billed by the hour, app before edge (it routes through it).
+  STACKS: infra/app infra/edge
   PLAN_DESTROY: "true"
   TF_IN_AUTOMATION: "true"
   TF_INPUT: "false"
