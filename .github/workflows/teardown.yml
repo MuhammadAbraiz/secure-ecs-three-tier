@@ -1,0 +1,126 @@
+name: teardown
+
+# Removes the stacks that are billed by the hour (load balancer, its public
+# IPs, WAF) when I'm not working on the project. Same path as a deploy: a
+# destroy plan, Checkov, a SHA-256 manifest and the production approval.
+# The log stores (bootstrap) and the identity stack stay. To bring the edge
+# back, run the deploy workflow.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+# The secrets below are identifiers (role ARNs, bucket, account ID), not
+# credentials. They are secrets so GitHub masks the account ID in public logs.
+# Access is controlled on the AWS side: each role trusts one repo by ID and
+# one branch, PR or environment.
+
+# One production run at a time. Never cancel a running apply.
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+env:
+  TF_VERSION: 1.17.2
+  AWS_REGION: us-east-1
+  # Only the edge. Nothing else here is billed by the hour.
+  STACKS: infra/edge
+  PLAN_DESTROY: "true"
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  MAX_PLAN_AGE_SECONDS: 86400
+
+jobs:
+  plan:
+    name: plan + scan plan
+    runs-on: ubuntu-24.04
+    # contents: read to check out; id-token: write to sign in to AWS with OIDC.
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TF_VAR_aws_account_id: ${{ secrets.AWS_ACCOUNT_ID }}
+      TF_VAR_kms_key_arn: ${{ secrets.KMS_KEY_ARN }}
+      TF_VAR_workload_boundary_arn: ${{ secrets.WORKLOAD_BOUNDARY_ARN }}
+      TF_VAR_hosted_zone_id: ${{ secrets.HOSTED_ZONE_ID }}
+    outputs:
+      has_changes: ${{ steps.plan.outputs.has_changes }}
+      manifest_key: ${{ steps.plan.outputs.manifest_key }}
+      manifest_sha256: ${{ steps.plan.outputs.manifest_sha256 }}
+      plan_created_at: ${{ steps.plan.outputs.plan_created_at }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      # Trusts only pushes to main. Takes the lock and uploads the saved plan.
+      - name: AWS credentials (plan role)
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.PLAN_ROLE_ARN }}
+          role-session-name: taskapp-plan-${{ github.run_id }}-${{ github.run_attempt }}
+          aws-region: ${{ env.AWS_REGION }}
+          allowed-account-ids: ${{ secrets.AWS_ACCOUNT_ID }}
+          mask-aws-account-id: true
+
+      # Plans every stack in order with the lock, scans each plan with Checkov,
+      # and stores the changed plans plus a SHA-256 manifest in the private
+      # state bucket. Saved plans hold cleartext values, so they never become
+      # GitHub artifacts, and the bucket expires them after a day.
+      - name: Plan, scan and store every stack
+        id: plan
+        env:
+          STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
+          KMS_KEY_ARN: ${{ secrets.KMS_KEY_ARN }}
+        run: bash scripts/plan-stacks.sh main "teardown" "$GITHUB_SHA"
+
+  apply:
+    name: apply
+    needs: plan
+    if: needs.plan.outputs.has_changes == 'true'
+    runs-on: ubuntu-24.04
+    # Waits here for a required reviewer. The apply role only trusts this
+    # environment on main, and its ARN is an environment secret.
+    environment: production
+    # contents: read to check out; id-token: write to sign in to AWS with OIDC.
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TF_VAR_aws_account_id: ${{ secrets.AWS_ACCOUNT_ID }}
+      TF_VAR_kms_key_arn: ${{ secrets.KMS_KEY_ARN }}
+      TF_VAR_workload_boundary_arn: ${{ secrets.WORKLOAD_BOUNDARY_ARN }}
+      TF_VAR_hosted_zone_id: ${{ secrets.HOSTED_ZONE_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+          terraform_wrapper: false
+
+      - name: AWS credentials (apply role)
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.APPLY_ROLE_ARN }}
+          role-session-name: taskapp-apply-${{ github.run_id }}-${{ github.run_attempt }}
+          aws-region: ${{ env.AWS_REGION }}
+          allowed-account-ids: ${{ secrets.AWS_ACCOUNT_ID }}
+          mask-aws-account-id: true
+
+      # Applies the exact bytes that were scanned and approved, or nothing.
+      - name: Verify and apply the approved plans
+        env:
+          STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
+          KMS_KEY_ARN: ${{ secrets.KMS_KEY_ARN }}
+          MANIFEST_KEY: ${{ needs.plan.outputs.manifest_key }}
+          MANIFEST_SHA256: ${{ needs.plan.outputs.manifest_sha256 }}
+          PLAN_CREATED_AT: ${{ needs.plan.outputs.plan_created_at }}
+        run: bash scripts/apply-stacks.sh
