@@ -48,6 +48,20 @@ changed=0
 
 for stack in $STACKS; do
   name="${stack##*/}"
+
+  # PAUSED_STACKS (repo variable) lists stacks torn down on purpose to save
+  # money. They are not planned: a plan would recreate them, and the stacks
+  # after them can't look up what they provide. Teardown ignores this list.
+  if [ "${PLAN_DESTROY:-false}" != true ]; then
+    case " ${PAUSED_STACKS:-} " in
+      *" ${stack} "*)
+        echo "paused: ${stack} (not planned)"
+        printf '### %s\n\nPaused: torn down on purpose, not planned.\n\n' "$stack" >> summary.md
+        continue
+        ;;
+    esac
+  fi
+
   echo "::group::${stack}"
 
   terraform -chdir="$stack" init -no-color -lockfile=readonly \

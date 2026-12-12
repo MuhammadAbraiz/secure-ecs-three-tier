@@ -115,6 +115,8 @@ jobs:
           KMS_KEY_ARN: ${{ secrets.KMS_KEY_ARN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          # Stacks torn down on purpose (repo variable), left out of the plan.
+          PAUSED_STACKS: ${{ vars.PAUSED_STACKS }}
         run: |
           bash scripts/plan-stacks.sh pr "PR #${PR_NUMBER}" "$HEAD_SHA"
 

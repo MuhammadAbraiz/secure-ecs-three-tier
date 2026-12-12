@@ -79,6 +79,9 @@ jobs:
         env:
           STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET }}
           KMS_KEY_ARN: ${{ secrets.KMS_KEY_ARN }}
+          # Stacks torn down on purpose (repo variable): a merge doesn't bring
+          # them back. Clear the variable and run this workflow to do that.
+          PAUSED_STACKS: ${{ vars.PAUSED_STACKS }}
         run: bash scripts/plan-stacks.sh main "main" "$GITHUB_SHA"
 
   apply:
