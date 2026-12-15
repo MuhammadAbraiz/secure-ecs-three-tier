@@ -96,7 +96,7 @@ def test_applies_then_skips(master):
     assert handler.migrate(con, SQL) == []
     report = handler.verify(con, require_tls=False)
     assert set(report["checks"].values()) == {"pass"}
-    assert len(report["checks"]) == 15
+    assert len(report["checks"]) == 20
 
 
 def test_master_does_not_keep_owner_rights(master):
@@ -236,3 +236,76 @@ def test_plaintext_probe_recognises_the_rds_refusal(monkeypatch):
         })
     monkeypatch.setattr(pg8000.native, "Connection", refuse)
     assert handler.plaintext_refused("db.example.internal", 5432, "taskapp") is True
+
+
+def _replace_policy(con, *statements):
+    con.run("BEGIN")
+    con.run("SET LOCAL ROLE taskapp_owner")
+    for statement in statements:
+        con.run(statement)
+    con.run("COMMIT")
+
+
+def test_verify_fails_if_a_second_policy_opens_the_table(master):
+    con, _ = master
+    handler.migrate(con, SQL)
+    _replace_policy(con, "CREATE POLICY everyone ON tasks USING (true) WITH CHECK (true)")
+    with pytest.raises(RuntimeError, match="one policy"):
+        handler.verify(con, require_tls=False)
+
+
+def test_verify_tries_the_policy_not_just_its_name(master):
+    con, _ = master
+    handler.migrate(con, SQL)
+    # Same name, nothing behind it: every user sees every row.
+    _replace_policy(
+        con,
+        "DROP POLICY tasks_owner_only ON tasks",
+        "CREATE POLICY tasks_owner_only ON tasks USING (true) WITH CHECK (true)",
+    )
+    with pytest.raises(RuntimeError, match="another user cannot see, change or delete the row"):
+        handler.verify(con, require_tls=False)
+
+
+def test_verify_fails_on_a_deny_all_policy(master):
+    con, _ = master
+    handler.migrate(con, SQL)
+    # Locks every user out: the "other user" checks pass, the owner check doesn't.
+    _replace_policy(
+        con,
+        "DROP POLICY tasks_owner_only ON tasks",
+        "CREATE POLICY tasks_owner_only ON tasks USING (false) WITH CHECK (true)",
+    )
+    with pytest.raises(RuntimeError, match="the owner still sees and keeps the row"):
+        handler.verify(con, require_tls=False)
+
+
+def test_verify_fails_if_owners_can_give_rows_away(master):
+    con, _ = master
+    handler.migrate(con, SQL)
+    _replace_policy(
+        con,
+        "DROP POLICY tasks_owner_only ON tasks",
+        "CREATE POLICY tasks_owner_only ON tasks"
+        " USING (owner_sub = current_setting('app.user_sub', true)) WITH CHECK (true)",
+    )
+    with pytest.raises(RuntimeError, match="another user's name"):
+        handler.verify(con, require_tls=False)
+
+
+def test_the_probe_leaves_nothing_behind(master):
+    con, _ = master
+    handler.migrate(con, SQL)
+    # Roles are shared by the whole test server and another test grants the
+    # switch on purpose, so compare before and after.
+    switch = ("SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid"
+              " WHERE r.rolname = 'taskapp_app' AND m.member = 'master'::regrole AND m.set_option")
+    before = con.run(switch)[0][0]
+    handler.verify(con, require_tls=False)
+    assert con.run(switch)[0][0] == before
+    con.run("BEGIN")
+    con.run("SET LOCAL ROLE taskapp_owner")
+    con.run("ALTER TABLE tasks NO FORCE ROW LEVEL SECURITY")
+    remaining = con.run("SELECT count(*) FROM tasks")[0][0]
+    con.run("ROLLBACK")
+    assert remaining == 0

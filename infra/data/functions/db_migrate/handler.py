@@ -31,6 +31,7 @@ SQL_DIR = HERE / "sql"
 CA_BUNDLE = HERE / "rds-global-bundle.pem"
 BOOTSTRAP = "000_roles.sql"
 FILE_NAME = re.compile(r"^\d{3}_[a-z0-9_]+\.sql$")
+PROBE_ROW = "00000000-0000-4000-8000-00000000f00d"  # only ever exists inside a rolled-back probe
 
 
 def load_migrations(sql_dir: Path) -> list[tuple[str, str, str]]:
@@ -51,7 +52,9 @@ def migrate(con, sql_dir: Path) -> list[str]:
     names applied in this run."""
     files = load_migrations(sql_dir)
 
-    # Each file runs inside one transaction: all of it or none of it.
+    # Two transactions. The bootstrap (roles and grants) commits on its own;
+    # then every pending file and its schema_migrations row commit together,
+    # so one failing file leaves none of this run's files applied.
     con.run("BEGIN")
     con.run(files[0][2])
     con.run("COMMIT")
@@ -93,6 +96,83 @@ def migrate(con, sql_dir: Path) -> list[str]:
 
 def _one(con, sql: str, **params):
     return con.run(sql, **params)[0][0]
+
+
+def probe_row_level_security(con) -> dict[str, bool]:
+    """Tries the policy instead of trusting its name.
+
+    As taskapp_app, the API's role, with the setting the API uses: user A
+    writes a row, user B must not see, change or delete it, nobody may write
+    a row in someone else's name, and A must still see it (a deny-all policy
+    would pass the first checks). Everything runs in one transaction that is
+    always rolled back, including the master's temporary right to switch to
+    taskapp_app, so nothing is left behind.
+    """
+    user_a, user_b = "rls-probe-a", "rls-probe-b"
+    names = (
+        "a user cannot create a row in another user's name",
+        "another user cannot see, change or delete the row",
+        "a request with no user sees no rows",
+        "the owner still sees and keeps the row",
+        "the owner cannot hand the row to another user",
+    )
+    # Every check starts failed and only passes if its step ran and showed it.
+    results = dict.fromkeys(names, False)
+
+    def step(sql, **params):
+        """Runs one statement; (rows, row count) or None if the database refused it."""
+        con.run("SAVEPOINT probe")
+        try:
+            rows = con.run(sql, **params)
+            count = con.row_count
+        except Exception:  # noqa: BLE001 - a refusal is an answer, judged by the caller
+            con.run("ROLLBACK TO SAVEPOINT probe")
+            return None
+        con.run("RELEASE SAVEPOINT probe")
+        return rows, count
+
+    def as_user(sub):
+        con.run("SELECT set_config('app.user_sub', :sub, true)", sub=sub)
+
+    con.run("BEGIN")
+    try:
+        # The master created taskapp_app, so it holds ADMIN on it and may let
+        # itself switch to it, for this transaction only.
+        con.run("GRANT taskapp_app TO CURRENT_USER WITH INHERIT FALSE, SET TRUE")
+        con.run("SET LOCAL ROLE taskapp_app")
+        con.run("SET LOCAL search_path = public")
+
+        as_user(user_a)
+        # No RETURNING: it needs read access too, and a policy that blocks
+        # reading must still let this probe get far enough to say so.
+        if step("INSERT INTO tasks (id, owner_sub, title) VALUES (:id, :a, 'rls probe')", id=PROBE_ROW, a=user_a):
+            results[names[0]] = step(
+                "INSERT INTO tasks (owner_sub, title) VALUES (:b, 'rls probe')", b=user_b
+            ) is None
+
+            as_user(user_b)
+            seen = step("SELECT count(*) FROM tasks WHERE id = :id", id=PROBE_ROW)
+            updated = step("UPDATE tasks SET title = 'changed by b' WHERE id = :id", id=PROBE_ROW)
+            deleted = step("DELETE FROM tasks WHERE id = :id", id=PROBE_ROW)
+            results[names[1]] = (
+                seen is not None and seen[0][0][0] == 0
+                and (updated is None or updated[1] == 0)
+                and (deleted is None or deleted[1] == 0)
+            )
+
+            as_user("")
+            nobody = step("SELECT count(*) FROM tasks WHERE id = :id", id=PROBE_ROW)
+            results[names[2]] = nobody is not None and nobody[0][0][0] == 0
+
+            as_user(user_a)
+            mine = step("SELECT title FROM tasks WHERE id = :id", id=PROBE_ROW)
+            results[names[3]] = mine is not None and mine[0] == [["rls probe"]]
+            results[names[4]] = step(
+                "UPDATE tasks SET owner_sub = :b WHERE id = :id", b=user_b, id=PROBE_ROW
+            ) is None
+    finally:
+        con.run("ROLLBACK")
+    return results
 
 
 def verify(con, require_tls: bool = True, plaintext_probe=None) -> dict:
@@ -138,11 +218,12 @@ def verify(con, require_tls: bool = True, plaintext_probe=None) -> dict:
         "tasks is owned by the owner role": table_owner == "taskapp_owner",
         "tasks has row-level security enabled": bool(rls),
         "tasks forces row-level security on its owner too": bool(forced),
-        "tasks has the owner-only policy": _one(
-            con,
-            "SELECT EXISTS (SELECT FROM pg_policies WHERE schemaname = 'public'"
-            " AND tablename = 'tasks' AND policyname = 'tasks_owner_only')",
-        ),
+        # Exactly one policy: another permissive policy would widen access
+        # whatever tasks_owner_only says. What it actually allows is tried
+        # below, by probe_row_level_security.
+        "tasks has one policy, tasks_owner_only, for all commands": con.run(
+            "SELECT policyname, permissive, cmd FROM pg_policies WHERE schemaname = 'public' AND tablename = 'tasks'"
+        ) == [["tasks_owner_only", "PERMISSIVE", "ALL"]],
         "app role may select, insert, update, delete tasks": all(
             app_has(p) for p in ("SELECT", "INSERT", "UPDATE", "DELETE")
         ),
@@ -155,6 +236,8 @@ def verify(con, require_tls: bool = True, plaintext_probe=None) -> dict:
             " WHERE d.datname = current_database() AND a.grantee = 0 AND a.privilege_type = 'CONNECT')",
         ),
     }
+
+    checks.update(probe_row_level_security(con))
 
     facts = {"server_version": _one(con, "SHOW server_version")}
     if require_tls:

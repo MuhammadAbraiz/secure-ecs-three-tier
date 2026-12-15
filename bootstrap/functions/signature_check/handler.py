@@ -3,12 +3,14 @@
 Before ECS scales up a new service revision it calls this function. Every
 container image in the revision must:
 - come from this account's registry, from a taskapp/ repository,
-- be pinned to a digest,
+- be pinned to a digest in the task definition (a resolved tag is refused),
 - have a Notation signature that verifies here, not just a status flag:
-  the JWS signature checks out against its certificate chain, the chain ends
-  at the AWS Signer root pinned in this package, every certificate was valid
-  when the image was signed, the signature hasn't expired, it names exactly
-  this digest, it was made with the project's signing profile, and AWS Signer
+  the JWS signature checks out against its certificate chain; each
+  certificate is issued by the next, valid when the image was signed, and
+  has the CA flag, key usage and path length its place in the chain needs;
+  the chain ends at the AWS Signer root pinned in this package; the
+  signature carries an expiry that hasn't passed; it names exactly this
+  digest; it was made with the project's signing profile; and AWS Signer
   says neither the profile, the signing job nor any certificate is revoked.
 
 Anything else, including an error here, returns FAILED and ECS rolls the
@@ -47,6 +49,15 @@ SIGNATURE_ARTIFACT = "application/vnd.cncf.notary.signature"
 ENVELOPE_TYPE = "application/jose+json"
 PAYLOAD_TYPE = "application/vnd.cncf.notary.payload.v1+json"
 MAX_ENVELOPE_BYTES = 64 * 1024
+MAX_CHAIN = 5  # AWS Signer's chain is 4: leaf, regional CA, intermediate, root.
+
+# Critical certificate extensions this verifier checks. A certificate that
+# marks anything else critical is refused, as RFC 5280 requires.
+KNOWN_CRITICAL_EXTENSIONS = {
+    x509.ExtensionOID.BASIC_CONSTRAINTS,
+    x509.ExtensionOID.KEY_USAGE,
+    x509.ExtensionOID.EXTENDED_KEY_USAGE,
+}
 
 # Protected header fields this verifier understands. A signature that marks
 # anything else as critical is refused, as the Notary Project spec requires.
@@ -99,8 +110,15 @@ def _extension(cert: x509.Certificate, kind):
 
 
 def _check_chain(chain: list[x509.Certificate], signed_at: datetime) -> None:
-    if len(chain) < 2:
-        raise Refused("certificate chain too short")
+    """Path validation for a Notation chain: leaf first, pinned root last.
+
+    For every certificate: issued and signed by the next one (the root by
+    itself), valid at the signing time, the right CA flag, the key usage its
+    role needs, no critical extension this code doesn't understand, and,
+    for CAs, a path length that allows the certificates below it.
+    """
+    if not 2 <= len(chain) <= MAX_CHAIN:
+        raise Refused("certificate chain has the wrong length")
     root = chain[-1]
     if root.public_bytes(Encoding.DER) != TRUSTED_ROOT.public_bytes(Encoding.DER):
         raise Refused("chain does not end at the AWS Signer root")
@@ -112,10 +130,26 @@ def _check_chain(chain: list[x509.Certificate], signed_at: datetime) -> None:
             raise Refused(f"certificate {i} is not issued by the next one") from exc
         if not cert.not_valid_before_utc <= signed_at <= cert.not_valid_after_utc:
             raise Refused(f"certificate {i} was not valid when the image was signed")
-        if _extension(cert, x509.BasicConstraints).ca != (i > 0):
-            raise Refused(f"certificate {i} has the wrong CA flag")
-    if x509.ExtendedKeyUsageOID.CODE_SIGNING not in _extension(chain[0], x509.ExtendedKeyUsage):
-        raise Refused("leaf certificate is not for code signing")
+        unknown = {e.oid for e in cert.extensions if e.critical} - KNOWN_CRITICAL_EXTENSIONS
+        if unknown:
+            raise Refused(f"certificate {i} has a critical extension this check doesn't understand")
+        constraints = _extension(cert, x509.BasicConstraints)
+        usage = _extension(cert, x509.KeyUsage)
+        if i == 0:
+            if constraints.ca:
+                raise Refused("leaf certificate is marked as a CA")
+            if not usage.digital_signature or usage.key_cert_sign:
+                raise Refused("leaf key usage is not for signing")
+        else:
+            if not constraints.ca:
+                raise Refused(f"certificate {i} is not a CA")
+            if not usage.key_cert_sign:
+                raise Refused(f"certificate {i} may not sign certificates")
+            # i - 1 CA certificates sit between this one and the leaf.
+            if constraints.path_length is not None and i - 1 > constraints.path_length:
+                raise Refused(f"certificate {i} path length does not allow this chain")
+    if set(_extension(chain[0], x509.ExtendedKeyUsage)) != {x509.ExtendedKeyUsageOID.CODE_SIGNING}:
+        raise Refused("leaf certificate is not for code signing only")
     if not isinstance(chain[0].public_key(), ec.EllipticCurvePublicKey):
         raise Refused("leaf key is not ECDSA")
 
@@ -147,7 +181,11 @@ def verify_envelope(envelope: bytes, digest: str, now: datetime) -> dict:
         raise Refused("signing job is not from this account")
 
     signed_at = _time(header.get("io.cncf.notary.authenticSigningTime"))
-    if "io.cncf.notary.expiry" in header and _time(header["io.cncf.notary.expiry"]) <= now:
+    # AWS Signer always sets an expiry. A signature without one is refused
+    # rather than treated as valid forever.
+    if "io.cncf.notary.expiry" not in header:
+        raise Refused("signature has no expiry")
+    if _time(header["io.cncf.notary.expiry"]) <= now:
         raise Refused("signature has expired")
     if signed_at > now:
         raise Refused("signing time is in the future")
@@ -238,7 +276,11 @@ def _check_image(image: dict, now: datetime) -> str | None:
         return f"{name}: repository {repo} is not a project repository"
     if not DIGEST.match(digest):
         return f"{name}: image is not resolved to a digest"
-    if "@" in ref and not ref.endswith("@" + digest):
+    # The task definition must pin the digest itself. A tag that ECS happened
+    # to resolve is refused too: the tag could point elsewhere next time.
+    if "@" not in ref:
+        return f"{name}: image is referenced by tag, not pinned to a digest"
+    if not ref.endswith("@" + digest):
         return f"{name}: resolved digest does not match the pinned digest"
 
     reasons = []
