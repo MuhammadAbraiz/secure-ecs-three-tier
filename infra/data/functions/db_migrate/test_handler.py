@@ -293,6 +293,22 @@ def test_verify_fails_if_owners_can_give_rows_away(master):
         handler.verify(con, require_tls=False)
 
 
+def test_a_refusal_for_another_reason_does_not_count(master):
+    con, _ = master
+    handler.migrate(con, SQL)
+    # The policy lets owners write rows in anyone's name. A constraint blocks
+    # the probe's second user for a different reason; that must not pass.
+    _replace_policy(
+        con,
+        "DROP POLICY tasks_owner_only ON tasks",
+        "CREATE POLICY tasks_owner_only ON tasks"
+        " USING (owner_sub = current_setting('app.user_sub', true)) WITH CHECK (true)",
+        "ALTER TABLE tasks ADD CONSTRAINT no_probe_b CHECK (owner_sub <> 'rls-probe-b')",
+    )
+    with pytest.raises(pg8000.native.DatabaseError, match="no_probe_b"):
+        handler.verify(con, require_tls=False)
+
+
 def test_the_probe_leaves_nothing_behind(master):
     con, _ = master
     handler.migrate(con, SQL)

@@ -120,14 +120,21 @@ def probe_row_level_security(con) -> dict[str, bool]:
     results = dict.fromkeys(names, False)
 
     def step(sql, **params):
-        """Runs one statement; (rows, row count) or None if the database refused it."""
+        """Runs one statement; (rows, row count), or None if row-level security
+        refused it. Any other error is not an answer and stops the check."""
+        import pg8000.native
+
         con.run("SAVEPOINT probe")
         try:
             rows = con.run(sql, **params)
             count = con.row_count
-        except Exception:  # noqa: BLE001 - a refusal is an answer, judged by the caller
+        except pg8000.native.DatabaseError as error:
             con.run("ROLLBACK TO SAVEPOINT probe")
-            return None
+            detail = error.args[0] if error.args and isinstance(error.args[0], dict) else {}
+            # 42501 with this message is PostgreSQL refusing a row under a policy.
+            if detail.get("C") == "42501" and "row-level security" in detail.get("M", ""):
+                return None
+            raise
         con.run("RELEASE SAVEPOINT probe")
         return rows, count
 
