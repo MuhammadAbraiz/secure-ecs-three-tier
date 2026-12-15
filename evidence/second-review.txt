@@ -1,0 +1,50 @@
+# Migration function report on the live database (PostgreSQL 17.9, TLSv1.3)
+PASS  owner role exists and cannot log in
+PASS  owner role is not superuser and cannot bypass RLS
+PASS  app role exists and can log in
+PASS  app role is not superuser and cannot bypass RLS
+PASS  app role cannot create roles or databases
+PASS  app role signs in with IAM only (rds_iam)
+PASS  app role owns nothing
+PASS  app role cannot create objects in public
+PASS  tasks is owned by the owner role
+PASS  tasks has row-level security enabled
+PASS  tasks forces row-level security on its owner too
+PASS  tasks has one policy, tasks_owner_only, for all commands
+PASS  app role may select, insert, update, delete tasks
+PASS  app role may not truncate, reference or trigger on tasks
+PASS  PUBLIC may not connect to the database
+PASS  a user cannot create a row in another user's name
+PASS  another user cannot see, change or delete the row
+PASS  a request with no user sees no rows
+PASS  the owner still sees and keeps the row
+PASS  the owner cannot hand the row to another user
+PASS  this session uses TLS 1.2 or later
+PASS  the server refuses connections without TLS
+22 of 22 checks passed
+
+# Signature check: first deploy of the rebuilt stack, in AWS
+2026-12-15T15:29:32Z  result=SUCCEEDED  web  sha256:b7e39fecba6d98408e59832f36cbb96deb8bdbd42f69d732babb0f73362b535b
+2026-12-15T15:29:40Z  result=SUCCEEDED  api  sha256:82b2d7546c3bc3d23a63a60b21c70baa40b83d347824f59f4a4796826bf45053
+
+# Same check from my laptop, against the real registry and Signer revocation
+PASS  api pinned by digest: allowed
+PASS  web pinned by digest: allowed
+PASS  api, same digest referenced by tag: refused (image is referenced by tag, not pinned to a digest)
+PASS  web, same digest referenced by tag: refused (image is referenced by tag, not pinned to a digest)
+PASS  unknown digest: refused (no signature found)
+
+# From outside, with the whole stack up (scripts/test-edge.py)
+28 passed, 0 failed
+
+# Live sign-in with MFA, by hand
+Test user created by admin, temporary password emailed by Cognito, new password set,
+authenticator app registered on Cognito's managed login, task created and updated:
+POST /api/tasks 201, PATCH /api/tasks/<id> 200 (x5)
+
+# Found by that test: first IAM database sign-in after the API started
+RDS log: connection received 15:39:16, authenticated through rdsauthproxy 15:39:22 (6 s)
+API: psycopg ConnectionTimeout after 5 s, GET /api/tasks 500; the retry at 15:39:27 returned 200
+Fix: connect timeout 15 s (PR #42), api image 65f0117 (PR #43), signature check SUCCEEDED
+for sha256:988ab4e5ef728ead77547bdff31a6dcff7979c823b4c24f4de563d4c226a2971
+After the fix: the new task's first request, ~50 minutes after start, GET /api/tasks 200
