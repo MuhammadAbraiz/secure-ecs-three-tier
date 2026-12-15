@@ -15,8 +15,15 @@ from sqlalchemy import Connection, Engine, create_engine, event, text
 from .config import Settings
 
 
+#: Seconds to wait for a new connection. With IAM authentication RDS checks
+#: each token through its authentication proxy, and the first check after a
+#: while took 6 seconds on the live db.t4g.micro (the next took under one).
+#: 5 seconds failed that first request; 15 leaves room without hanging long.
+CONNECT_TIMEOUT = 15
+
+
 def make_engine(settings: Settings) -> Engine:
-    connect_args = {"sslmode": settings.db_sslmode, "connect_timeout": 5}
+    connect_args = {"sslmode": settings.db_sslmode, "connect_timeout": CONNECT_TIMEOUT}
     if settings.db_sslrootcert and settings.db_sslmode.startswith("verify"):
         connect_args["sslrootcert"] = settings.db_sslrootcert
 
