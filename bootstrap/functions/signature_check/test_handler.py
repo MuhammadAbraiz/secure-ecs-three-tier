@@ -46,7 +46,9 @@ def _name(cn):
     return x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, cn)])
 
 
-def _cert(subject, key, issuer, issuer_key, ca, start, days, eku=True):
+def _cert(subject, key, issuer, issuer_key, ca, start, days, eku=True, path_length=None, usage=None, extra=()):
+    if usage is None:
+        usage = {"digital_signature": True, "key_cert_sign": ca, "crl_sign": ca}
     builder = (
         x509.CertificateBuilder()
         .subject_name(_name(subject))
@@ -55,11 +57,23 @@ def _cert(subject, key, issuer, issuer_key, ca, start, days, eku=True):
         .serial_number(x509.random_serial_number())
         .not_valid_before(start)
         .not_valid_after(start + timedelta(days=days))
-        .add_extension(x509.BasicConstraints(ca=ca, path_length=None), critical=True)
+        .add_extension(x509.BasicConstraints(ca=ca, path_length=path_length), critical=True)
+        .add_extension(_usage(**usage), critical=True)
     )
     if not ca and eku:
-        builder = builder.add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.CODE_SIGNING]), critical=False)
+        usages = eku if isinstance(eku, list) else [ExtendedKeyUsageOID.CODE_SIGNING]
+        builder = builder.add_extension(x509.ExtendedKeyUsage(usages), critical=True)
+    for extension, critical in extra:
+        builder = builder.add_extension(extension, critical=critical)
     return builder.sign(issuer_key, hashes.SHA384())
+
+
+def _usage(digital_signature=False, key_cert_sign=False, crl_sign=False):
+    return x509.KeyUsage(
+        digital_signature=digital_signature, content_commitment=False, key_encipherment=False,
+        data_encipherment=False, key_agreement=False, key_cert_sign=key_cert_sign, crl_sign=crl_sign,
+        encipher_only=False, decipher_only=False,
+    )
 
 
 def _key():
@@ -69,7 +83,7 @@ def _key():
 ROOT_KEY, INT_KEY, LEAF_KEY = _key(), _key(), _key()
 START = NOW - timedelta(days=1)
 ROOT = _cert("Test Root", ROOT_KEY, "Test Root", ROOT_KEY, True, START - timedelta(days=30), 3650)
-INTERMEDIATE = _cert("Test Int", INT_KEY, "Test Root", ROOT_KEY, True, START - timedelta(days=10), 365)
+INTERMEDIATE = _cert("Test Int", INT_KEY, "Test Root", ROOT_KEY, True, START - timedelta(days=10), 365, path_length=0)
 LEAF = _cert("Test Leaf", LEAF_KEY, "Test Int", INT_KEY, False, START, 3)
 
 
@@ -127,6 +141,15 @@ FOREIGN_ROOT = _cert("Evil Root", OTHER_KEY, "Evil Root", OTHER_KEY, True, START
 FOREIGN_INT = _cert("Test Int", INT_KEY, "Evil Root", OTHER_KEY, True, START, 365)
 NO_EKU_LEAF = _cert("Test Leaf", LEAF_KEY, "Test Int", INT_KEY, False, START, 3, eku=False)
 CA_LEAF = _cert("Test Leaf", LEAF_KEY, "Test Int", INT_KEY, True, START, 3)
+CERT_SIGNING_LEAF = _cert("Test Leaf", LEAF_KEY, "Test Int", INT_KEY, False, START, 3, usage={"digital_signature": True, "key_cert_sign": True})
+NO_SIGNING_LEAF = _cert("Test Leaf", LEAF_KEY, "Test Int", INT_KEY, False, START, 3, usage={"key_cert_sign": False})
+SERVER_AUTH_LEAF = _cert("Test Leaf", LEAF_KEY, "Test Int", INT_KEY, False, START, 3, eku=[ExtendedKeyUsageOID.CODE_SIGNING, ExtendedKeyUsageOID.SERVER_AUTH])
+UNKNOWN_CRITICAL_LEAF = _cert("Test Leaf", LEAF_KEY, "Test Int", INT_KEY, False, START, 3, extra=[(x509.OCSPNoCheck(), True)])
+NO_CERT_SIGN_INT = _cert("Test Int", INT_KEY, "Test Root", ROOT_KEY, True, START - timedelta(days=10), 365, usage={"digital_signature": True})
+# A second CA under an intermediate whose path length is 0: one CA too many.
+SUB_KEY = _key()
+SUB_CA = _cert("Test Sub", SUB_KEY, "Test Int", INT_KEY, True, START - timedelta(days=5), 365)
+SUB_LEAF = _cert("Test Leaf", LEAF_KEY, "Test Sub", SUB_KEY, False, START, 3)
 
 REFUSED = [
     ("signature for another image", lambda: envelope(digest="sha256:" + "b" * 64)),
@@ -136,6 +159,14 @@ REFUSED = [
     ("leaf not issued by the intermediate", lambda: envelope(chain=[LEAF, ROOT])),
     ("leaf without code-signing usage", lambda: envelope(chain=[NO_EKU_LEAF, INTERMEDIATE, ROOT])),
     ("leaf marked as a CA", lambda: envelope(chain=[CA_LEAF, INTERMEDIATE, ROOT])),
+    ("leaf key may also sign certificates", lambda: envelope(chain=[CERT_SIGNING_LEAF, INTERMEDIATE, ROOT])),
+    ("leaf key usage without digital signature", lambda: envelope(chain=[NO_SIGNING_LEAF, INTERMEDIATE, ROOT])),
+    ("leaf also allowed for TLS servers", lambda: envelope(chain=[SERVER_AUTH_LEAF, INTERMEDIATE, ROOT])),
+    ("leaf with an unknown critical extension", lambda: envelope(chain=[UNKNOWN_CRITICAL_LEAF, INTERMEDIATE, ROOT])),
+    ("intermediate not allowed to sign certificates", lambda: envelope(chain=[LEAF, NO_CERT_SIGN_INT, ROOT])),
+    ("one CA more than the path length allows", lambda: envelope(chain=[SUB_LEAF, SUB_CA, INTERMEDIATE, ROOT])),
+    ("chain longer than AWS Signer's", lambda: envelope(chain=[LEAF, INTERMEDIATE, INTERMEDIATE, INTERMEDIATE, INTERMEDIATE, ROOT])),
+    ("no expiry at all", lambda: envelope(crit=sorted(handler.KNOWN_CRITICAL - {"io.cncf.notary.expiry"}), **{"io.cncf.notary.expiry": None})),
     ("expired signature", lambda: envelope(expiry=NOW - timedelta(seconds=1))),
     ("signed before the leaf was valid", lambda: envelope(signed_at=START - timedelta(hours=1))),
     ("signing time in the future", lambda: envelope(signed_at=NOW + timedelta(hours=1))),
@@ -255,6 +286,7 @@ HOOK_CASES = [
     ("another account's registry", [resolved("999999999999.dkr.ecr.us-east-1.amazonaws.com/taskapp/api@" + D)], SIGNED, "FAILED"),
     ("not a project repository", [resolved(REG + "other/api@" + D)], {"other/api": [envelope()]}, "FAILED"),
     ("digest not resolved", [resolved(REG + "taskapp/api:latest", digest="")], SIGNED, "FAILED"),
+    ("tag that ECS resolved to a signed digest", [resolved(REG + "taskapp/api:latest")], SIGNED, "FAILED"),
     ("pinned digest differs from resolved", [resolved(REG + "taskapp/api@sha256:" + "b" * 64)], SIGNED, "FAILED"),
     ("two images, both signed", API + [resolved(REG + "taskapp/web@" + D, name="web")], SIGNED, "SUCCEEDED"),
     ("two images, one unsigned", API + [resolved(REG + "taskapp/web@" + D, name="web")], {"taskapp/api": [envelope()]}, "FAILED"),
