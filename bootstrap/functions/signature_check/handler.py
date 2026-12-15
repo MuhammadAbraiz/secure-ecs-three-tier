@@ -115,7 +115,9 @@ def _check_chain(chain: list[x509.Certificate], signed_at: datetime) -> None:
     For every certificate: issued and signed by the next one (the root by
     itself), valid at the signing time, the right CA flag, the key usage its
     role needs, no critical extension this code doesn't understand, and,
-    for CAs, a path length that allows the certificates below it.
+    for CAs, a path length that allows the certificates below it and no
+    purpose limit that leaves out code signing. This covers the shape of an
+    AWS Signer chain; it is not a general X.509 path validator.
     """
     if not 2 <= len(chain) <= MAX_CHAIN:
         raise Refused("certificate chain has the wrong length")
@@ -145,6 +147,15 @@ def _check_chain(chain: list[x509.Certificate], signed_at: datetime) -> None:
                 raise Refused(f"certificate {i} is not a CA")
             if not usage.key_cert_sign:
                 raise Refused(f"certificate {i} may not sign certificates")
+            # A CA may limit what the certificates under it are for. If it
+            # does, code signing has to be one of them.
+            try:
+                purposes = set(cert.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value)
+            except x509.ExtensionNotFound:
+                purposes = None
+            allowed = {x509.ExtendedKeyUsageOID.CODE_SIGNING, x509.ExtendedKeyUsageOID.ANY_EXTENDED_KEY_USAGE}
+            if purposes is not None and not purposes & allowed:
+                raise Refused(f"certificate {i} is limited to other purposes")
             # i - 1 CA certificates sit between this one and the leaf.
             if constraints.path_length is not None and i - 1 > constraints.path_length:
                 raise Refused(f"certificate {i} path length does not allow this chain")
@@ -276,8 +287,8 @@ def _check_image(image: dict, now: datetime) -> str | None:
         return f"{name}: repository {repo} is not a project repository"
     if not DIGEST.match(digest):
         return f"{name}: image is not resolved to a digest"
-    # The task definition must pin the digest itself. A tag that ECS happened
-    # to resolve is refused too: the tag could point elsewhere next time.
+    # The task definition must pin the digest itself. A tag is refused even
+    # if it points at a signed image today: it could point elsewhere later.
     if "@" not in ref:
         return f"{name}: image is referenced by tag, not pinned to a digest"
     if not ref.endswith("@" + digest):
@@ -297,12 +308,11 @@ def _check_image(image: dict, now: datetime) -> str | None:
 
 
 def _pinned_images(task_definition_arn: str) -> list[dict]:
-    """Images as the task definition pins them.
+    """Images as the task definition pins them, read every time.
 
-    At PRE_SCALE_UP no task has launched yet, so the service revision has no
-    resolved containerImages. ECS can only run what the task definition
-    names, so an image pinned there by digest is exactly what will run. An
-    image referenced by tag gets an empty digest here and is refused.
+    ECS can only run what the task definition names, so an image pinned
+    there by digest is exactly what will run. An image referenced by tag
+    gets an empty digest here and is refused.
     """
     containers = ecs.describe_task_definition(taskDefinition=task_definition_arn)["taskDefinition"][
         "containerDefinitions"
@@ -323,11 +333,19 @@ def handler(event, context):
         revisions = ecs.describe_service_revisions(serviceRevisionArns=[revision_arn])["serviceRevisions"]
         if len(revisions) != 1:
             raise ValueError("service revision not found")
-        images = revisions[0].get("containerImages") or _pinned_images(revisions[0]["taskDefinition"])
+        images = _pinned_images(revisions[0]["taskDefinition"])
         if not images:
             raise ValueError("no container images found")
         now = datetime.now(UTC)
         refusals = [r for r in (_check_image(i, now) for i in images) if r]
+        # Once tasks have launched, ECS also reports what it resolved. Each
+        # of those has to be the digest the task definition pins.
+        pinned = {i["containerName"]: i["imageDigest"] for i in images}
+        refusals += [
+            f"{c.get('containerName')}: ECS resolved {c.get('imageDigest') or 'no digest'}, not the pinned digest"
+            for c in revisions[0].get("containerImages") or []
+            if c.get("imageDigest") != pinned.get(c.get("containerName"))
+        ]
     except Exception as exc:  # fail closed: any surprise stops the deploy
         _log(result="FAILED", reason=f"check could not run: {exc}")
         return {"hookStatus": "FAILED"}

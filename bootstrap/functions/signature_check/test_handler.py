@@ -130,6 +130,10 @@ def test_a_good_signature_verifies():
     assert found["profile_version"] == PROFILE_VERSION and found["job"] == JOB
 
 
+def test_an_intermediate_limited_to_code_signing_verifies():
+    handler.verify_envelope(envelope(chain=[LEAF, CODE_ONLY_INT, ROOT]), D, NOW)
+
+
 def _tamper(env, field, value):
     j = json.loads(env)
     j[field] = value
@@ -150,6 +154,11 @@ NO_CERT_SIGN_INT = _cert("Test Int", INT_KEY, "Test Root", ROOT_KEY, True, START
 SUB_KEY = _key()
 SUB_CA = _cert("Test Sub", SUB_KEY, "Test Int", INT_KEY, True, START - timedelta(days=5), 365)
 SUB_LEAF = _cert("Test Leaf", LEAF_KEY, "Test Sub", SUB_KEY, False, START, 3)
+# An intermediate that only allows TLS server certificates below it.
+TLS_ONLY_INT = _cert("Test Int", INT_KEY, "Test Root", ROOT_KEY, True, START - timedelta(days=10), 365, path_length=0,
+                     extra=[(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), True)])
+CODE_ONLY_INT = _cert("Test Int", INT_KEY, "Test Root", ROOT_KEY, True, START - timedelta(days=10), 365, path_length=0,
+                      extra=[(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.CODE_SIGNING]), False)])
 
 REFUSED = [
     ("signature for another image", lambda: envelope(digest="sha256:" + "b" * 64)),
@@ -164,6 +173,7 @@ REFUSED = [
     ("leaf also allowed for TLS servers", lambda: envelope(chain=[SERVER_AUTH_LEAF, INTERMEDIATE, ROOT])),
     ("leaf with an unknown critical extension", lambda: envelope(chain=[UNKNOWN_CRITICAL_LEAF, INTERMEDIATE, ROOT])),
     ("intermediate not allowed to sign certificates", lambda: envelope(chain=[LEAF, NO_CERT_SIGN_INT, ROOT])),
+    ("intermediate limited to TLS servers", lambda: envelope(chain=[LEAF, TLS_ONLY_INT, ROOT])),
     ("one CA more than the path length allows", lambda: envelope(chain=[SUB_LEAF, SUB_CA, INTERMEDIATE, ROOT])),
     ("chain longer than AWS Signer's", lambda: envelope(chain=[LEAF, INTERMEDIATE, INTERMEDIATE, INTERMEDIATE, INTERMEDIATE, ROOT])),
     ("no expiry at all", lambda: envelope(crit=sorted(handler.KNOWN_CRITICAL - {"io.cncf.notary.expiry"}), **{"io.cncf.notary.expiry": None})),
@@ -194,7 +204,10 @@ def test_certificate_hashes_pair_each_cert_with_its_issuer():
 
 # ---------- the whole hook, with AWS stubbed ----------
 class FakeEcs:
-    def __init__(self, resolved=None, task_definition=()):
+    def __init__(self, resolved=None, task_definition=None):
+        # By default the task definition names the same images ECS reports.
+        if task_definition is None:
+            task_definition = [(i["containerName"], i["image"]) for i in resolved or []]
         self.resolved, self.task_definition = resolved, task_definition
 
     def describe_service_revisions(self, serviceRevisionArns):  # noqa: N803
@@ -350,6 +363,19 @@ TASK_DEFINITION_CASES = [
 @pytest.mark.parametrize("case, task_definition, expected", TASK_DEFINITION_CASES, ids=[c[0] for c in TASK_DEFINITION_CASES])
 def test_task_definition_before_launch(monkeypatch, case, task_definition, expected):
     assert run(monkeypatch, FakeEcs(resolved=None, task_definition=task_definition), SIGNED) == expected
+
+
+# After launch: what ECS resolved has to match what the task definition pins.
+def test_resolved_digest_must_match_the_task_definition(monkeypatch):
+    ecs = FakeEcs(resolved=[resolved(REG + "taskapp/api@" + D, digest="sha256:" + "c" * 64)],
+                  task_definition=[("api", REG + "taskapp/api@" + D)])
+    assert run(monkeypatch, ecs, SIGNED) == "FAILED"
+
+
+def test_resolved_container_missing_from_the_task_definition(monkeypatch):
+    ecs = FakeEcs(resolved=API + [resolved(REG + "taskapp/web@" + D, name="web")],
+                  task_definition=[("api", REG + "taskapp/api@" + D)])
+    assert run(monkeypatch, ecs, SIGNED) == "FAILED"
 
 
 def test_an_error_in_the_check_fails_closed(monkeypatch):
