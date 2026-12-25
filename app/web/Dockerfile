@@ -14,7 +14,7 @@ RUN npm test && npm run build
 # Docker official nginx, mainline 1.31.11. nginx 1.31.11+ / 1.30.9+ fix the
 # HTTP/2 and HTTP/3 use-after-free CVEs listed on nginx.org; the nginxinc
 # unprivileged images were still on 1.30.6 / 1.31.7. Made unprivileged below.
-FROM nginx:1.31.11-alpine@sha256:05bbdd396baa23e1a0d84ea5d8794b5fc2ff3f1039570159041fd859d7fec96e
+FROM nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
 # Security fixes published after the base image was built (Trivy blocks the
 # build on fixable HIGH/CRITICAL findings). The default site is removed; ours
 # is rendered from a template into conf.d at start.
