@@ -99,7 +99,7 @@ jobs:
       # The PR role can read state and nothing else in S3. It cannot take the
       # lock or upload a plan, so a PR can never influence what main applies.
       - name: AWS credentials (PR plan role)
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ secrets.PLAN_PR_ROLE_ARN }}
           role-session-name: taskapp-pr-${{ github.run_id }}-${{ github.run_attempt }}

@@ -60,7 +60,7 @@ jobs:
 
       # Trusts only pushes to main. Takes the lock and uploads the saved plan.
       - name: AWS credentials (plan role)
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ secrets.PLAN_ROLE_ARN }}
           role-session-name: taskapp-plan-${{ github.run_id }}-${{ github.run_attempt }}
@@ -107,7 +107,7 @@ jobs:
           terraform_wrapper: false
 
       - name: AWS credentials (apply role)
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ secrets.APPLY_ROLE_ARN }}
           role-session-name: taskapp-apply-${{ github.run_id }}-${{ github.run_attempt }}
